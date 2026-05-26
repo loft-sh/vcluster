@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -1545,66 +1546,87 @@ func convertToMap(config *config.Config) (map[string]interface{}, error) {
 	return out, nil
 }
 
+// createNetworkMaxAttempts limits how often createNetwork looks for another free subnet
+// after a different network claimed the previous one.
+const createNetworkMaxAttempts = 10
+
+// createNetwork creates the docker network with an explicitly configured subnet.
+//
+// The explicit --subnet is required: load balancer containers get a fixed IP address, and
+// docker only allows that in networks with a user configured subnet. Docker can't pick a
+// free subnet and mark it as user configured in one step, so we let it allocate one for a
+// temporary probe network and reuse that. Another process can claim the subnet after the
+// probe is removed, in which case we retry with a new one.
 func createNetwork(ctx context.Context, networkName string, log log.Logger) error {
-	// 1. Check if the network already exists
-	// It is cleaner to check this first rather than relying on the "already exists" error text later.
+	// If the network already exists, reuse it.
 	if err := exec.CommandContext(ctx, "docker", "network", "inspect", networkName).Run(); err == nil {
 		log.Debugf("Network %s already exists, skipping creation", networkName)
 		return nil
 	}
 
-	// 2. Create a temporary "probe" network
-	// We use a unique name to ensure we don't conflict with other operations.
-	probeName := fmt.Sprintf("%s-probe-%d", networkName, time.Now().UnixNano())
-	log.Debugf("Creating probe network %s to discover valid subnet", probeName)
+	for attempt := 1; ; attempt++ {
+		subnet, err := findFreeSubnet(ctx, networkName, log)
+		if err != nil {
+			return err
+		}
 
-	if out, err := exec.CommandContext(ctx, "docker", "network", "create", probeName).CombinedOutput(); err != nil {
-		return fmt.Errorf("failed to create probe network: %w: %s", err, string(out))
-	}
-
-	// SAFETY: Ensure the probe is deleted when we are done, even if we crash/return error below.
-	defer func() {
-		// We suppress errors here because if the happy path works, the probe is already gone.
-		_ = exec.CommandContext(ctx, "docker", "network", "rm", probeName).Run()
-	}()
-
-	// 3. Inspect the probe to retrieve the Subnet
-	// We use a specific Go template to extract only the subnet string.
-	cmd := exec.CommandContext(ctx, "docker", "network", "inspect", probeName, "--format", "{{(index .IPAM.Config 0).Subnet}}")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("failed to inspect probe subnet: %w: %s", err, string(out))
-	}
-
-	subnet := strings.TrimSpace(string(out))
-	if subnet == "" {
-		return fmt.Errorf("probe network returned empty subnet")
-	}
-	log.Debugf("Discovered free subnet: %s", subnet)
-
-	// 4. Delete the probe explicitly
-	// We must delete it NOW to free up the subnet so we can reuse it immediately.
-	if err := exec.CommandContext(ctx, "docker", "network", "rm", probeName).Run(); err != nil {
-		return fmt.Errorf("failed to remove probe network: %w", err)
-	}
-
-	// 5. Create the ACTUAL network with the specific Subnet
-	// This satisfies the "user configured subnet" requirement.
-	args := []string{"network", "create", "--subnet", subnet, networkName}
-	log.Debugf("Running command: docker %s", strings.Join(args, " "))
-
-	out, err = exec.CommandContext(ctx, "docker", args...).CombinedOutput()
-	if err != nil {
-		// Handle race condition: If someone created it between step 1 and now
+		args := []string{"network", "create", "--subnet", subnet, networkName}
+		log.Debugf("Running command: docker %s", strings.Join(args, " "))
+		out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+		if err == nil {
+			log.Donef("Created network %s", networkName)
+			return nil
+		}
 		if strings.Contains(string(out), "already exists") {
 			log.Donef("Network %s already exists", networkName)
 			return nil
 		}
-		return fmt.Errorf("failed to create network %s with subnet %s: %w: %s", networkName, subnet, err, string(out))
+		if !isSubnetInUseError(string(out)) || attempt >= createNetworkMaxAttempts {
+			return fmt.Errorf("failed to create network %s with subnet %s (attempt %d): %w: %s", networkName, subnet, attempt, err, string(out))
+		}
+
+		// wait a random time so that parallel callers don't retry in lockstep
+		delay := 50*time.Millisecond + rand.N(200*time.Millisecond)
+		log.Debugf("Subnet %s was claimed by another network, retrying in %s", subnet, delay)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
+// findFreeSubnet returns a subnet that docker considers free, by creating and removing a
+// temporary network. The subnet is not reserved when this function returns.
+func findFreeSubnet(ctx context.Context, networkName string, log log.Logger) (string, error) {
+	probeName := fmt.Sprintf("%s-probe-%d", networkName, time.Now().UnixNano())
+	log.Debugf("Creating probe network %s to discover a free subnet", probeName)
+	if out, err := exec.CommandContext(ctx, "docker", "network", "create", probeName).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("failed to create probe network: %w: %s", err, string(out))
 	}
 
-	log.Donef("Created network %s", networkName)
-	return nil
+	out, inspectErr := exec.CommandContext(ctx, "docker", "network", "inspect", probeName, "--format", "{{(index .IPAM.Config 0).Subnet}}").CombinedOutput()
+
+	// remove the probe even if the inspect failed or the context was cancelled
+	if rmOut, err := exec.CommandContext(context.WithoutCancel(ctx), "docker", "network", "rm", probeName).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("failed to remove probe network: %w: %s", err, string(rmOut))
+	}
+	if inspectErr != nil {
+		return "", fmt.Errorf("failed to inspect probe subnet: %w: %s", inspectErr, string(out))
+	}
+
+	subnet := strings.TrimSpace(string(out))
+	if subnet == "" {
+		return "", fmt.Errorf("probe network returned empty subnet")
+	}
+	return subnet, nil
+}
+
+// isSubnetInUseError checks if the output of docker network create says that the requested
+// subnet belongs to another network.
+func isSubnetInUseError(out string) bool {
+	return strings.Contains(out, "Pool overlaps with other one") || // docker
+		strings.Contains(out, "is already used on the host or by another config") // podman
 }
 
 func deleteNetwork(ctx context.Context, vClusterName string, log log.Logger) error {
