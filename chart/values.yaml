@@ -329,7 +329,7 @@ controlPlane:
         # Repository sets the repository of the container image, e.g. my-repo/my-image.
         repository: "loft-sh/kubernetes"
         # Tag sets the tag of the container image, which is the default version.
-        tag: "v1.36.6"
+        tag: "v1.37.1"
       # APIServer configures the api server, including whether it is enabled and how it starts.
       apiServer:
         enabled: true
@@ -447,7 +447,7 @@ controlPlane:
             # Repository sets the repository of the container image, e.g. my-repo/my-image.
             repository: "etcd"
             # Tag sets the tag of the container image, which is the default version.
-            tag: "3.6.16-0"
+            tag: "3.7.3-0"
           # ImagePullPolicy sets the pull policy for the external etcd image.
           imagePullPolicy: ""
           # ExtraArgs sets extra arguments that are appended to the etcd command.

@@ -29,12 +29,14 @@ func (s StoreType) Shared() bool {
 
 // K8SVersionMap holds the supported k8s api servers
 var K8SVersionMap = map[string]string{
+	"1.37": "ghcr.io/loft-sh/kubernetes:v1.37.1",
 	"1.36": "ghcr.io/loft-sh/kubernetes:v1.36.6",
 	"1.35": "ghcr.io/loft-sh/kubernetes:v1.35.10",
 }
 
 // K8SEtcdVersionMap holds the supported etcd
 var K8SEtcdVersionMap = map[string]string{
+	"1.37": "registry.k8s.io/etcd:3.7.3-0",
 	"1.36": "registry.k8s.io/etcd:3.6.16-0",
 	"1.35": "registry.k8s.io/etcd:3.6.16-0",
 }

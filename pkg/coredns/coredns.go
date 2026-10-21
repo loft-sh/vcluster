@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	DefaultImage = "coredns/coredns:1.14.2"
+	DefaultImage = "coredns/coredns:1.14.6"
 	// DefaultImageRegistry is prepended to the CoreDNS image when no custom
 	// image registry is configured, so the rendered image is always fully
 	// qualified (registry-less names are not reliably resolved on all runtimes).

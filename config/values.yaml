@@ -142,7 +142,7 @@ controlPlane:
       image:
         registry: ghcr.io
         repository: "loft-sh/kubernetes"
-        tag: "v1.36.6"
+        tag: "v1.37.1"
       apiServer:
         enabled: true
         command: []
@@ -202,7 +202,7 @@ controlPlane:
           image:
             registry: "registry.k8s.io"
             repository: "etcd"
-            tag: "3.6.16-0"
+            tag: "3.7.3-0"
           imagePullPolicy: ""
           extraArgs: []
           env: []
