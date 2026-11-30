@@ -3,6 +3,7 @@ package translate
 import (
 	"testing"
 
+	"github.com/loft-sh/vcluster/pkg/constants"
 	"github.com/loft-sh/vcluster/pkg/syncer/synccontext"
 	"gotest.tools/v3/assert"
 	storagev1 "k8s.io/api/storage/v1"
@@ -129,4 +130,33 @@ func TestAnnotationsSync(t *testing.T) {
 		KindAnnotation:               storagev1.SchemeGroupVersion.WithKind("StorageClass").String(),
 		HostNameAnnotation:           "",
 	})
+}
+
+// TestHostOnlyLabelsStayOffHostObjects pins that a tenant can't put the labels that controllers in the
+// control plane pod act on onto host objects, neither when the host copy is created nor on a later update.
+func TestHostOnlyLabelsStayOffHostObjects(t *testing.T) {
+	vLabels := map[string]string{
+		constants.SnapshotRequestLabel: "",
+		constants.RestoreRequestLabel:  "",
+		"app":                          "test",
+	}
+
+	pLabels := HostLabelsMap(vLabels, nil, "default", true)
+	assert.Equal(t, pLabels["app"], "test")
+	for label := range hostOnlyLabels {
+		_, ok := pLabels[label]
+		assert.Assert(t, !ok, "label %s copied to the host object on create", label)
+	}
+
+	_, pLabels = LabelsBidirectionalUpdateMaps(
+		map[string]string{"app": "old"},
+		vLabels,
+		map[string]string{"app": "old"},
+		map[string]string{"app": "old"},
+	)
+	assert.Equal(t, pLabels["app"], "test")
+	for label := range hostOnlyLabels {
+		_, ok := pLabels[label]
+		assert.Assert(t, !ok, "label %s copied to the host object on update", label)
+	}
 }
