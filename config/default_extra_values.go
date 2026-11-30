@@ -36,7 +36,7 @@ var K8SVersionMap = map[string]string{
 
 // K8SEtcdVersionMap holds the supported etcd
 var K8SEtcdVersionMap = map[string]string{
-	"1.37": "registry.k8s.io/etcd:3.7.3-0",
+	"1.37": "registry.k8s.io/etcd:3.7.4-0",
 	"1.36": "registry.k8s.io/etcd:3.6.16-0",
 	"1.35": "registry.k8s.io/etcd:3.6.16-0",
 }
