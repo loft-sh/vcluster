@@ -120,6 +120,11 @@ func (c *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ct
 	}
 	c.logger.Debugf("Found ConfigMap %s/%s with vcluster snapshot request", configMap.Namespace, configMap.Name)
 
+	// A tenant can label its own ConfigMaps, so a synced copy is never a request.
+	if isSyncedFromVirtual(&configMap) {
+		return ctrl.Result{}, c.ignoreSyncedRequest(ctx, &configMap)
+	}
+
 	// Snapshot request ConfigMap deleted -> we've got some cleaning up to do 🧹
 	if !configMap.DeletionTimestamp.IsZero() {
 		err = c.reconcileDeletedRequest(ctx, &configMap)
@@ -388,6 +393,10 @@ func (c *Reconciler) reconcileCreatingEtcdBackup(ctx context.Context, configMap 
 	}
 	c.logger.Infof("Found snapshot request Secret %s/%s", secret.Namespace, secret.Name)
 
+	if isSyncedFromVirtual(&secret) {
+		return false, fmt.Errorf("snapshot request Secret %s/%s was synced from the virtual cluster and cannot hold snapshot options", secret.Namespace, secret.Name)
+	}
+
 	// Extract snapshot options from the Secret 🔎
 	snapshotOptions, err := snapshotapi.UnmarshalOptions(&secret)
 	if err != nil {
@@ -491,6 +500,9 @@ func (c *Reconciler) getOngoingSnapshotRequestsResourceNames(ctx context.Context
 
 	var ongoingRequestConfigMaps []types.NamespacedName
 	for _, configMap := range configMaps.Items {
+		if isSyncedFromVirtual(&configMap) {
+			continue
+		}
 		snapshotRequest, err := snapshotapi.UnmarshalRequest(&configMap)
 		if err != nil {
 			c.logger.Errorf("Failed to unmarshal vcluster snapshot request from ConfigMap %s/%s: %v", configMap.Namespace, configMap.Name, err)
@@ -511,6 +523,9 @@ func (c *Reconciler) getOngoingSnapshotRequestsResourceNames(ctx context.Context
 		return nil, nil, fmt.Errorf("failed to list snapshot request Secrets: %w", err)
 	}
 	for _, secret := range secrets.Items {
+		if isSyncedFromVirtual(&secret) {
+			continue
+		}
 		namespacedName := types.NamespacedName{
 			Namespace: secret.Namespace,
 			Name:      secret.Name,
@@ -541,6 +556,10 @@ func (c *Reconciler) cancelPreviousRequests(ctx context.Context, request *snapsh
 	currentRequestCanContinue := true
 
 	for _, configMap := range configMaps.Items {
+		// a synced copy is not a request, so it can neither block this one nor be canceled by it
+		if isSyncedFromVirtual(&configMap) {
+			continue
+		}
 		otherRequest, err := snapshotapi.UnmarshalRequest(&configMap)
 		if err != nil {
 			c.logger.Errorf("Failed to unmarshal previous snapshot request from ConfigMap %s/%s: %v", configMap.Namespace, configMap.Name, err)

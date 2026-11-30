@@ -3,6 +3,7 @@ package configmaps
 import (
 	"testing"
 
+	"github.com/loft-sh/vcluster/pkg/constants"
 	"github.com/loft-sh/vcluster/pkg/syncer/synccontext"
 	syncertesting "github.com/loft-sh/vcluster/pkg/syncer/testing"
 	"github.com/loft-sh/vcluster/pkg/util/translate"
@@ -47,6 +48,18 @@ func TestSync(t *testing.T) {
 		ObjectMeta: syncedConfigMap.ObjectMeta,
 		Data:       updatedConfigMap.Data,
 	}
+	// a tenant labels its ConfigMap as a snapshot and restore request
+	requestLabeledConfigMap := baseConfigMap.DeepCopy()
+	requestLabeledConfigMap.Labels = map[string]string{
+		constants.SnapshotRequestLabel: "",
+		constants.RestoreRequestLabel:  "",
+		"app":                          "test",
+	}
+	// the host copy keeps the tenant's other labels, but not the request labels
+	syncedRequestLabeledConfigMap := syncedConfigMap.DeepCopy()
+	syncedRequestLabeledConfigMap.Labels["app"] = "test"
+	// own copy, because Sync in the cases above writes to syncedConfigMap
+	syncedUnlabeledConfigMap := syncedConfigMap.DeepCopy()
 	basePod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "test",
@@ -117,6 +130,43 @@ func TestSync(t *testing.T) {
 			Sync: func(ctx *synccontext.RegisterContext) {
 				syncCtx, syncer := syncertesting.FakeStartSyncer(t, ctx, New)
 				_, err := syncer.(*configMapSyncer).Sync(syncCtx, synccontext.NewSyncEventWithOld(syncedConfigMap, syncedConfigMap, baseConfigMap, updatedConfigMap))
+				assert.NilError(t, err)
+			},
+		},
+		{
+			Name: "Request labels are not copied to a new host config map",
+			InitialVirtualState: []runtime.Object{
+				requestLabeledConfigMap,
+				basePod,
+			},
+			ExpectedPhysicalState: map[schema.GroupVersionKind][]runtime.Object{
+				corev1.SchemeGroupVersion.WithKind("ConfigMap"): {
+					syncedRequestLabeledConfigMap,
+				},
+			},
+			Sync: func(ctx *synccontext.RegisterContext) {
+				syncCtx, syncer := syncertesting.FakeStartSyncer(t, ctx, New)
+				_, err := syncer.(*configMapSyncer).SyncToHost(syncCtx, synccontext.NewSyncToHostEvent(requestLabeledConfigMap))
+				assert.NilError(t, err)
+			},
+		},
+		{
+			Name: "Request labels added later are not copied to the host config map",
+			InitialVirtualState: []runtime.Object{
+				requestLabeledConfigMap,
+				basePod,
+			},
+			InitialPhysicalState: []runtime.Object{
+				syncedUnlabeledConfigMap,
+			},
+			ExpectedPhysicalState: map[schema.GroupVersionKind][]runtime.Object{
+				corev1.SchemeGroupVersion.WithKind("ConfigMap"): {
+					syncedRequestLabeledConfigMap,
+				},
+			},
+			Sync: func(ctx *synccontext.RegisterContext) {
+				syncCtx, syncer := syncertesting.FakeStartSyncer(t, ctx, New)
+				_, err := syncer.(*configMapSyncer).Sync(syncCtx, synccontext.NewSyncEventWithOld(syncedUnlabeledConfigMap.DeepCopy(), syncedUnlabeledConfigMap.DeepCopy(), baseConfigMap.DeepCopy(), requestLabeledConfigMap.DeepCopy()))
 				assert.NilError(t, err)
 			},
 		},

@@ -104,6 +104,11 @@ func (c *RestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) (re
 	}
 	c.logger.Infof("Found ConfigMap %s/%s with vcluster restore request", configMap.Namespace, configMap.Name)
 
+	// A tenant can label its own ConfigMaps, so a synced copy is never a request.
+	if isSyncedFromVirtual(&configMap) {
+		return ctrl.Result{}, c.ignoreSyncedRequest(ctx, &configMap)
+	}
+
 	// Restore request ConfigMap deleted -> we've got some cleaning up to do 🧹
 	if !configMap.DeletionTimestamp.IsZero() {
 		err = c.reconcileDeletedRequest(ctx, &configMap)

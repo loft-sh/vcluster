@@ -11,6 +11,7 @@ import (
 	snapshotapi "github.com/loft-sh/api/v4/pkg/snapshot"
 	"github.com/loft-sh/vcluster/pkg/config"
 	"github.com/loft-sh/vcluster/pkg/util/loghelper"
+	"github.com/loft-sh/vcluster/pkg/util/translate"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
@@ -53,6 +54,26 @@ func (c *reconcilerBase) getRequestNamespace() string {
 
 func (c *reconcilerBase) client() client.Client {
 	return c.requestsKubeClient
+}
+
+// isSyncedFromVirtual reports whether obj is a host copy the syncer made of an object in the virtual
+// cluster. The tenant controls its labels and data, so it is never a snapshot or restore request, nor
+// the options of one. Requests created by the CLI, the platform or the control plane itself never
+// carry these markers.
+func isSyncedFromVirtual(obj client.Object) bool {
+	if obj.GetLabels()[translate.MarkerLabel] != "" {
+		return true
+	}
+	_, ok := obj.GetAnnotations()[translate.NameAnnotation]
+	return ok
+}
+
+// ignoreSyncedRequest leaves a request ConfigMap that was synced from the virtual cluster unprocessed.
+// It only removes the finalizer an earlier version may have added, so that deleting the object is not
+// blocked.
+func (c *reconcilerBase) ignoreSyncedRequest(ctx context.Context, configMap *corev1.ConfigMap) error {
+	c.logger.Infof("Ignoring %s request ConfigMap %s/%s, because it was synced from the virtual cluster", c.kind, configMap.Namespace, configMap.Name)
+	return c.removeFinalizer(ctx, configMap)
 }
 
 func (c *reconcilerBase) addFinalizer(ctx context.Context, configMap *corev1.ConfigMap) (bool, error) {
