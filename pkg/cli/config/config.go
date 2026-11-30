@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/loft-sh/log"
+	"github.com/loft-sh/vcluster/pkg/util/osutil"
 	homedir "github.com/mitchellh/go-homedir"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -100,7 +101,10 @@ func Write(path string, c *CLI) error {
 		return fmt.Errorf("failed to transform config into JSON format, following error occurred: %w", err)
 	}
 
-	err = os.WriteFile(path, data, 0644)
+	// the config holds platform access keys
+	// owner-only, so a config written under sudo must go back to the invoking
+	// user or later runs without sudo cannot read it
+	err = osutil.WriteFileForInvokingUser(path, data)
 	if err != nil {
 		return fmt.Errorf("failed to write configuration file, following error occurred: %w", err)
 	}
