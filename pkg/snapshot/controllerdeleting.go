@@ -69,6 +69,10 @@ func (c *Reconciler) reconcileDeletingEtcdBackup(ctx context.Context, configMap 
 		return false, fmt.Errorf("failed to get snapshot deletion request Secret %s/%s: %w", configMap.Namespace, configMap.Name, err)
 	}
 
+	if isSyncedFromVirtual(&secret) {
+		return false, fmt.Errorf("snapshot request Secret %s/%s was synced from the virtual cluster and cannot hold snapshot options", secret.Namespace, secret.Name)
+	}
+
 	// Extract snapshot options from the Secret 🔎
 	snapshotOptions, err := snapshotapi.UnmarshalOptions(&secret)
 	if err != nil {
