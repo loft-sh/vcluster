@@ -4,12 +4,26 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/loft-sh/vcluster/pkg/constants"
 	"github.com/loft-sh/vcluster/pkg/syncer/synccontext"
 	"github.com/loft-sh/vcluster/pkg/util/stringutil"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
+
+// hostOnlyLabels are labels that controllers in the control plane pod act on when they find them on
+// objects in the host namespace. The syncer never copies them from an object in the virtual cluster
+// to its host copy, because the tenant would then decide which host objects those controllers process.
+var hostOnlyLabels = map[string]bool{
+	constants.SnapshotRequestLabel: true,
+	constants.RestoreRequestLabel:  true,
+}
+
+// IsHostOnlyLabel reports whether the syncer must keep the label off the host copies of virtual objects.
+func IsHostOnlyLabel(label string) bool {
+	return hostOnlyLabels[label]
+}
 
 func IsTranslatedLabel(label string) (string, bool) {
 	for k := range Default.LabelsToTranslate() {
@@ -48,6 +62,9 @@ func HostLabelsMap(vLabels, pLabels map[string]string, vNamespace string, isMeta
 	newLabels := map[string]string{}
 	for k, v := range vLabels {
 		if _, ok := IsTranslatedLabel(k); ok {
+			continue
+		}
+		if IsHostOnlyLabel(k) {
 			continue
 		}
 
@@ -280,6 +297,9 @@ func LabelsBidirectionalUpdateFunctionMaps(virtualOld, virtual, hostOld, host ma
 	newHost := host
 	if !apiequality.Semantic.DeepEqual(virtualOld, virtual) {
 		newHost = mergeMaps(virtualOld, virtual, host, func(key string, value interface{}) (string, interface{}) {
+			if IsHostOnlyLabel(key) {
+				return "", nil
+			}
 			key = HostLabel(key)
 			if transformToHost == nil {
 				return key, value
