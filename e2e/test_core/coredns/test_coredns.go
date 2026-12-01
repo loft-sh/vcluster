@@ -55,6 +55,13 @@ func CoreDNSSpec() {
 					}
 				})
 
+				By("Waiting for the default service account", func() {
+					Eventually(func(g Gomega) {
+						_, err := vClusterClient.CoreV1().ServiceAccounts(nsName).Get(ctx, "default", metav1.GetOptions{})
+						g.Expect(err).To(Succeed(), "default service account must exist before creating probe pods")
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
+				})
+
 				By("Creating a curl pod", func() {
 					_, err := vClusterClient.CoreV1().Pods(nsName).Create(ctx, &corev1.Pod{
 						ObjectMeta: metav1.ObjectMeta{Name: "curl-" + suffix},
@@ -151,6 +158,13 @@ func CoreDNSSpec() {
 					if !kerrors.IsNotFound(err) {
 						Expect(err).To(Succeed())
 					}
+				})
+
+				By("Waiting for the default service account", func() {
+					Eventually(func(g Gomega) {
+						_, err := vClusterClient.CoreV1().ServiceAccounts(nsName).Get(ctx, "default", metav1.GetOptions{})
+						g.Expect(err).To(Succeed(), "default service account must exist before creating probe pods")
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
 				})
 
 				By("Creating a curl pod", func() {

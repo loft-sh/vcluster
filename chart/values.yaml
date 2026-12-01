@@ -799,7 +799,7 @@ controlPlane:
   
   # ServiceMonitor can be used to automatically create a service monitor for vCluster deployment itself.
   serviceMonitor:
-    # Enabled configures if Helm should create the service monitor.
+    # Enabled configures if vCluster should create the service monitor at runtime after publishing a scoped metrics token.
     enabled: false
     labels: {}
     annotations: {}

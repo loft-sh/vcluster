@@ -16,6 +16,15 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
+// audiences returns the token audiences the virtual API server accepts. Its
+// issuer, and so its primary audience, follows the configured cluster domain.
+func audiences(clusterDomain string) []string {
+	if clusterDomain == "" {
+		clusterDomain = "cluster.local"
+	}
+	return []string{"https://kubernetes.default.svc." + clusterDomain, "https://kubernetes.default.svc", "https://kubernetes.default"}
+}
+
 func CreateServiceAccountToken(
 	ctx context.Context,
 	vKubeClient kubernetes.Interface,
@@ -25,7 +34,21 @@ func CreateServiceAccountToken(
 	expiration int64,
 	log log.Logger,
 ) (string, error) {
-	audiences := []string{"https://kubernetes.default.svc.cluster.local", "https://kubernetes.default.svc", "https://kubernetes.default"}
+	return CreateServiceAccountTokenForClusterDomain(ctx, vKubeClient, serviceAccount, serviceAccountNamespace, clusterRole, expiration, "", log)
+}
+
+// CreateServiceAccountTokenForClusterDomain is CreateServiceAccountToken for a
+// virtual cluster whose API server issuer follows a custom cluster domain.
+func CreateServiceAccountTokenForClusterDomain(
+	ctx context.Context,
+	vKubeClient kubernetes.Interface,
+	serviceAccount,
+	serviceAccountNamespace,
+	clusterRole string,
+	expiration int64,
+	clusterDomain string,
+	log log.Logger,
+) (string, error) {
 	expirationSeconds := int64(10 * 365 * 24 * 60 * 60)
 	if expiration > 0 {
 		expirationSeconds = expiration
@@ -125,7 +148,7 @@ func CreateServiceAccountToken(
 
 		// create service account token
 		result, err := vKubeClient.CoreV1().ServiceAccounts(serviceAccountNamespace).CreateToken(ctx, serviceAccount, &authenticationv1.TokenRequest{Spec: authenticationv1.TokenRequestSpec{
-			Audiences:         audiences,
+			Audiences:         audiences(clusterDomain),
 			ExpirationSeconds: &expirationSeconds,
 		}}, metav1.CreateOptions{})
 		if err != nil {

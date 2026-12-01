@@ -41,6 +41,7 @@ var (
 	// Suite-primary labels (one per opt-in suite).
 	Scheduler        = Label("scheduler")
 	MetricsProxy     = Label("metricsproxy")
+	ServiceMonitor   = Label("servicemonitor")
 	Certs            = Label("certs")
 	Rootless         = Label("rootless")
 	Isolation        = Label("isolation")

@@ -136,6 +136,7 @@ Each suite file maps to one vCluster. One file, one vCluster, one function.
 | `suite_ha_certs_test.go` | `certs-vcluster` | no |
 | `suite_cert_rotation_test.go` | `short-certs-vcluster` | no |
 | `suite_ha_cert_rotation_test.go` | `ha-short-certs-vcluster` | no |
+| `suite_servicemonitor_test.go` | `oss-servicemonitor-vcluster`, `oss-servicemonitor-vcluster-scheduler` | yes |
 | `suite_metricsproxy_test.go` | `metricsproxy-vcluster` | no |
 | `suite_isolation_mode_test.go` | `isolation-mode-vcluster` | no |
 | `suite_node_test.go` | `node-sync-vcluster` | no |

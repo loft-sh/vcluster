@@ -1808,7 +1808,7 @@ type SyncNodeSelector struct {
 }
 
 type ServiceMonitor struct {
-	// Enabled configures if Helm should create the service monitor.
+	// Enabled configures if vCluster should create the service monitor at runtime after publishing a scoped metrics token.
 	Enabled bool `json:"enabled,omitempty"`
 
 	// Labels are the extra labels to add to the service monitor.

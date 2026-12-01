@@ -13,6 +13,7 @@ import (
 	"github.com/loft-sh/vcluster/pkg/controllers"
 	"github.com/loft-sh/vcluster/pkg/controllers/deploy"
 	"github.com/loft-sh/vcluster/pkg/controllers/resources/services"
+	"github.com/loft-sh/vcluster/pkg/controllers/servicemonitor"
 	"github.com/loft-sh/vcluster/pkg/coredns"
 	"github.com/loft-sh/vcluster/pkg/k8s"
 	"github.com/loft-sh/vcluster/pkg/log"
@@ -109,6 +110,11 @@ func StartControllers(controllerContext *synccontext.ControllerContext, syncers 
 		if err != nil {
 			return fmt.Errorf("execute controller hook: %w", err)
 		}
+	}
+
+	// Publish scoped monitoring credentials and then the ServiceMonitor on the leader.
+	if err := servicemonitor.Register(controllerContext); err != nil {
+		return fmt.Errorf("register service monitor: %w", err)
 	}
 
 	// write the kube config to secret

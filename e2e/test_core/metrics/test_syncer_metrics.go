@@ -127,19 +127,15 @@ func SyncerMetricsSpec() {
 				})
 			})
 
-			It("accepts the client certificate the chart's ServiceMonitor scrapes with", func(ctx context.Context) {
-				// chart/templates/service-monitor.yaml points the /metrics/syncer
-				// endpoint's tlsConfig at these three keys of this secret. The key
-				// names themselves are pinned against the template in
-				// chart/tests/service-monitor_test.yaml; what this spec covers is
-				// the other half of that contract, that the secret carries usable
-				// credentials and the API server accepts them.
+			It("accepts the exported admin kubeconfig client certificate", func(ctx context.Context) {
+				// The exported admin kubeconfig remains usable independently of
+				// the scoped bearer credentials used by the ServiceMonitor.
 				secretName := kubeconfig.DefaultSecretPrefix + vClusterName
 				var scrapeClientset *kubernetes.Clientset
 
-				By("building a client from the "+secretName+" secret the ServiceMonitor mounts", func() {
+				By("building a client from the "+secretName+" admin kubeconfig secret", func() {
 					secret, err := hostClient.CoreV1().Secrets(vClusterHostNS).Get(ctx, secretName, metav1.GetOptions{})
-					Expect(err).To(Succeed(), "the ServiceMonitor mounts secret %s/%s", vClusterHostNS, secretName)
+					Expect(err).To(Succeed(), "admin kubeconfig secret %s/%s", vClusterHostNS, secretName)
 
 					for _, key := range []string{
 						kubeconfig.CADataSecretKey,
@@ -147,22 +143,22 @@ func SyncerMetricsSpec() {
 						kubeconfig.CertificateKeySecretKey,
 					} {
 						Expect(secret.Data).To(HaveKey(key),
-							"secret %s/%s must carry %q for the ServiceMonitor tlsConfig, has keys: %v",
+							"secret %s/%s must carry %q for the admin kubeconfig, has keys: %v",
 							vClusterHostNS, secretName, key, slices.Sorted(maps.Keys(secret.Data)))
 						Expect(secret.Data[key]).NotTo(BeEmpty(),
-							"secret %s/%s key %q is empty, the ServiceMonitor would scrape with nothing",
+							"secret %s/%s key %q is empty, the admin client would authenticate with nothing",
 							vClusterHostNS, secretName, key)
 					}
 
 					// The suite reaches the vCluster through the connect proxy, whose
 					// kubeconfig may skip server verification, so leave the base
 					// config's server trust alone and only assert the CA the
-					// ServiceMonitor mounts is a usable bundle.
+					// admin kubeconfig contains is a usable bundle.
 					Expect(x509.NewCertPool().AppendCertsFromPEM(secret.Data[kubeconfig.CADataSecretKey])).To(BeTrue(),
-						"secret %s/%s key %q is not a PEM certificate bundle Prometheus could trust",
+						"secret %s/%s key %q is not a PEM certificate bundle",
 						vClusterHostNS, secretName, kubeconfig.CADataSecretKey)
 
-					// The client credential is what decides whether Prometheus gets
+					// The client credential is what decides whether the admin client gets
 					// past the authorizer, so that is what gets swapped in.
 					cfg := rest.AnonymousClientConfig(vClusterConfig)
 					cfg.TLSClientConfig.CertData = secret.Data[kubeconfig.CertificateSecretKey]
@@ -175,7 +171,7 @@ func SyncerMetricsSpec() {
 				By("scraping the endpoint with that certificate", func() {
 					Eventually(func(g Gomega) {
 						res := scrape(ctx, scrapeClientset)
-						g.Expect(res.err).To(Succeed(), "GET %s with the ServiceMonitor certificate failed with status %d", syncerMetricsPath, res.statusCode)
+						g.Expect(res.err).To(Succeed(), "GET %s with the admin kubeconfig certificate failed with status %d", syncerMetricsPath, res.statusCode)
 						g.Expect(res.statusCode).To(Equal(http.StatusOK), "GET %s returned body: %s", syncerMetricsPath, res.body)
 						g.Expect(res.body).NotTo(BeEmpty(), "%s returned an empty body", syncerMetricsPath)
 					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeout).Should(Succeed())

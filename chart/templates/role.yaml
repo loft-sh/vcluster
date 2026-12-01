@@ -198,7 +198,7 @@ rules:
     resources: [ "destinationrules", "gateways", "serviceentries", "virtualservices" ]
     verbs: [ "create", "delete", "patch", "update", "get", "list", "watch" ]
   {{- end }}
-  {{- if .Values.experimental.nodeMonitors }}
+  {{- if or .Values.experimental.nodeMonitors .Values.controlPlane.serviceMonitor.enabled }}
   - apiGroups: ["monitoring.coreos.com"]
     resources: ["servicemonitors"]
     verbs: ["create", "delete", "patch", "update", "get", "list", "watch"]

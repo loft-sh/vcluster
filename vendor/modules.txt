@@ -777,6 +777,7 @@ github.com/loft-sh/e2e-framework/pkg/provider/kind
 github.com/loft-sh/e2e-framework/pkg/provider/vcluster
 github.com/loft-sh/e2e-framework/pkg/setup
 github.com/loft-sh/e2e-framework/pkg/setup/cluster
+github.com/loft-sh/e2e-framework/pkg/setup/helm
 github.com/loft-sh/e2e-framework/pkg/setup/suite
 github.com/loft-sh/e2e-framework/pkg/setup/vcluster
 # github.com/loft-sh/external-types v0.1.0-alpha.2.0.20260409132559-a38365a8cbf2
@@ -2653,6 +2654,7 @@ sigs.k8s.io/e2e-framework/pkg/types
 sigs.k8s.io/e2e-framework/pkg/utils
 sigs.k8s.io/e2e-framework/support
 sigs.k8s.io/e2e-framework/support/kind
+sigs.k8s.io/e2e-framework/third_party/helm
 sigs.k8s.io/e2e-framework/third_party/kind
 # sigs.k8s.io/gateway-api v1.6.1
 ## explicit; go 1.26.0

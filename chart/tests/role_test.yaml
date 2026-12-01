@@ -593,3 +593,71 @@ tests:
             apiGroups: ["resource.k8s.io"]
             resources: ["resourceclaimtemplates"]
             verbs: ["create", "delete", "patch", "update", "get", "list", "watch"]
+
+  - it: grants ServiceMonitor access when control plane monitoring is enabled
+    set:
+      controlPlane.serviceMonitor.enabled: true
+    asserts:
+      - contains:
+          path: rules
+          count: 1
+          content:
+            apiGroups: ["monitoring.coreos.com"]
+            resources: ["servicemonitors"]
+            verbs: ["create", "delete", "patch", "update", "get", "list", "watch"]
+
+  - it: grants ServiceMonitor access once when both monitoring features are enabled
+    set:
+      controlPlane.serviceMonitor.enabled: true
+      experimental.nodeMonitors:
+        - name: nodes
+          endpoints:
+            - path: /metrics
+    asserts:
+      - contains:
+          path: rules
+          count: 1
+          content:
+            apiGroups: ["monitoring.coreos.com"]
+            resources: ["servicemonitors"]
+            verbs: ["create", "delete", "patch", "update", "get", "list", "watch"]
+
+  - it: omits ServiceMonitor access by default
+    asserts:
+      - notContains:
+          path: rules
+          content:
+            apiGroups: ["monitoring.coreos.com"]
+            resources: ["servicemonitors"]
+            verbs: ["create", "delete", "patch", "update", "get", "list", "watch"]
+
+  - it: grants ServiceMonitor access in private nodes mode
+    set:
+      privateNodes.enabled: true
+      controlPlane.serviceMonitor.enabled: true
+    asserts:
+      - contains:
+          path: rules
+          count: 1
+          content:
+            apiGroups: ["monitoring.coreos.com"]
+            resources: ["servicemonitors"]
+            verbs: ["create", "delete", "patch", "update", "get", "list", "watch"]
+
+  - it: respects custom rules with monitoring enabled
+    set:
+      controlPlane.serviceMonitor.enabled: true
+      rbac.role.overwriteRules:
+        - apiGroups: [""]
+          resources: ["secrets"]
+          verbs: ["get"]
+    asserts:
+      - lengthEqual:
+          path: rules
+          count: 1
+      - contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["secrets"]
+            verbs: ["get"]
