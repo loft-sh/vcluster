@@ -38,6 +38,10 @@ name-pattern:
 # Suppress exactly those two messages, only for that one file, until actionlint
 # ships native support; then delete this block.
 paths:
+  # GitHub supports cache-mode; actionlint v1.7.12 has no schema for it yet.
+  .github/workflows/backport.yaml:
+    ignore:
+      - '^unexpected key "cache-mode" for "workflow" section'
   .github/workflows/push-head-images.yaml:
     ignore:
       - 'unexpected key "background" for step'

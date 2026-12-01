@@ -2,7 +2,6 @@ name: vCluster E2E CI (Ginkgo)
 
 permissions:
   contents: read
-  pull-requests: write
 
 on:
   workflow_dispatch:
@@ -72,6 +71,9 @@ jobs:
           label-filter-input: ${{ inputs.ginkgo-label }}
 
   detect_changes:
+    permissions:
+      contents: read
+      pull-requests: read
     # PR-only: the release path is a workflow_dispatch --ref <tag> dispatch that
     # always validates and bypasses change detection; entry jobs break
     # skip-propagation with !cancelled().
@@ -106,6 +108,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - run: git fetch --force --tags
 
@@ -190,6 +193,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - run: git fetch --force --tags
 
@@ -228,8 +232,11 @@ jobs:
             echo "Bridge netfilter modules are already enabled"
           fi
 
+      # Fork PRs still run the suite. GitHub gives them no secrets, OIDC or
+      # write token, so skip GCP auth; run-ginkgo then skips the report upload.
       - name: GCP Login
         id: gcp-auth
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
