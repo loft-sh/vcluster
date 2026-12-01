@@ -91,6 +91,16 @@ func (l *delegatingAuthorizer) Authorize(ctx context.Context, a authorizer.Attri
 	return authorizer.DecisionDeny, accessReview.Status.Reason, nil
 }
 
+// ConditionsAwareAuthorize implements authorizer.Authorizer for an authorizer that only makes unconditional decisions.
+func (l *delegatingAuthorizer) ConditionsAwareAuthorize(ctx context.Context, a authorizer.Attributes) authorizer.ConditionsAwareDecision {
+	return authorizer.ConditionsAwareDecisionFromParts(l.Authorize(ctx, a))
+}
+
+// EvaluateConditions implements authorizer.Authorizer. Conditions are not supported, so it fails closed.
+func (l *delegatingAuthorizer) EvaluateConditions(context.Context, authorizer.ConditionsAwareDecision, authorizer.ConditionsData) (authorizer.Decision, string, error) {
+	return authorizer.DecisionDeny, "", authorizer.ErrorConditionEvaluationNotSupported
+}
+
 func applies(a authorizer.Attributes, resources []GroupVersionResourceVerb, nonResources []PathVerb) bool {
 	if a.IsResourceRequest() {
 		for _, gv := range resources {

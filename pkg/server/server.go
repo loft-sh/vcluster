@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -43,7 +44,6 @@ import (
 	genericapifilters "k8s.io/apiserver/pkg/endpoints/filters"
 	genericapiimpersonification "k8s.io/apiserver/pkg/endpoints/filters/impersonation"
 	"k8s.io/apiserver/pkg/endpoints/request"
-	genericfeatures "k8s.io/apiserver/pkg/features"
 	"k8s.io/apiserver/pkg/server"
 	genericfilters "k8s.io/apiserver/pkg/server/filters"
 	koptions "k8s.io/apiserver/pkg/server/options"
@@ -273,19 +273,23 @@ func (s *Server) ServeOnListenerTLS(ctx *synccontext.ControllerContext) error {
 		redirectAuthNonResources,
 		metricsAuthNonResources()...,
 	)
-	serverConfig.Authorization.Authorizer = union.New(
-		kubeletauthorizer.New(s.uncachedVirtualClient),
-		delegatingauthorizer.New(s.uncachedVirtualClient, redirectAuthResources, redirectAuthNonResources),
-		impersonationauthorizer.New(s.uncachedVirtualClient),
-		allowall.New(),
+	unionAuthorizer, err := union.New(
+		union.NamedAuthorizer{AuthorizerName: "kubelet", Authorizer: kubeletauthorizer.New(s.uncachedVirtualClient)},
+		union.NamedAuthorizer{AuthorizerName: "delegating", Authorizer: delegatingauthorizer.New(s.uncachedVirtualClient, redirectAuthResources, redirectAuthNonResources)},
+		union.NamedAuthorizer{AuthorizerName: "impersonation", Authorizer: impersonationauthorizer.New(s.uncachedVirtualClient)},
+		union.NamedAuthorizer{AuthorizerName: "allowall", Authorizer: allowall.New()},
 	)
+	if err != nil {
+		return fmt.Errorf("create authorizer: %w", err)
+	}
+	serverConfig.Authorization.Authorizer = unionAuthorizer
 
 	sso := koptions.NewSecureServingOptions()
 	sso.HTTP2MaxStreamsPerConnection = 1000
 	sso.ServerCert.GeneratedCert = s.certSyncer
 	sso.BindPort = ctx.Config.ControlPlane.Proxy.Port
 	sso.BindAddress = net.ParseIP(ctx.Config.ControlPlane.Proxy.BindAddress)
-	err := sso.WithLoopback().ApplyTo(&serverConfig.SecureServing, &serverConfig.LoopbackClientConfig)
+	err = sso.WithLoopback().ApplyTo(&serverConfig.SecureServing, &serverConfig.LoopbackClientConfig)
 	if err != nil {
 		return err
 	}
@@ -436,9 +440,7 @@ func DefaultBuildHandlerChain(apiHandler http.Handler, c *server.Config) http.Ha
 	// 	handler = genericfilters.WithRetryAfter(handler, c.lifecycleSignals.NotAcceptingNewRequest.Signaled())
 	// }
 	handler = genericfilters.WithHTTPLogging(handler)
-	if utilfeature.DefaultFeatureGate.Enabled(genericfeatures.APIServerTracing) {
-		handler = genericapifilters.WithTracing(handler, c.TracerProvider)
-	}
+	handler = genericapifilters.WithTracing(handler, c.TracerProvider)
 	handler = genericapifilters.WithLatencyTrackers(handler)
 
 	// this is for the plugins to be able to catch the requests with the info in the
@@ -499,7 +501,7 @@ func initAdmission(ctx context.Context, vConfig *rest.Config) (admission.Interfa
 				nil,
 				kubeInformerFactory,
 				nil,
-				nil,
+				utilfeature.DefaultFeatureGate, // the webhook plugins read feature gates unconditionally since Kubernetes 1.37
 				nil,
 				nil,
 				nil,

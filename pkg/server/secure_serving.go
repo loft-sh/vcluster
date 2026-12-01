@@ -34,7 +34,7 @@ import (
 	"k8s.io/klog/v2"
 )
 
-// Copied from k8s.io/apiserver/pkg/server/secure_serving.go (v0.36.3) so the
+// Copied from k8s.io/apiserver/pkg/server/secure_serving.go (v0.37.1, identical to v0.36.3) so the
 // HTTP/2 server can ping its clients. Without pings, a client connection that
 // dies without a FIN or RST (a blackholed konnectivity agent) stays open until
 // kernel TCP retransmissions give up, about 15 minutes, and every stream

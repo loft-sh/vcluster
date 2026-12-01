@@ -105,3 +105,13 @@ func (l *kubeletAuthorizer) Authorize(ctx context.Context, a authorizer.Attribut
 
 	return authorizer.DecisionDeny, accessReview.Status.Reason, nil
 }
+
+// ConditionsAwareAuthorize implements authorizer.Authorizer for an authorizer that only makes unconditional decisions.
+func (l *kubeletAuthorizer) ConditionsAwareAuthorize(ctx context.Context, a authorizer.Attributes) authorizer.ConditionsAwareDecision {
+	return authorizer.ConditionsAwareDecisionFromParts(l.Authorize(ctx, a))
+}
+
+// EvaluateConditions implements authorizer.Authorizer. Conditions are not supported, so it fails closed.
+func (l *kubeletAuthorizer) EvaluateConditions(context.Context, authorizer.ConditionsAwareDecision, authorizer.ConditionsData) (authorizer.Decision, string, error) {
+	return authorizer.DecisionDeny, "", authorizer.ErrorConditionEvaluationNotSupported
+}

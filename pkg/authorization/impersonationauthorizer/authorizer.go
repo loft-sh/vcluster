@@ -65,3 +65,13 @@ func (i *impersonationAuthorizer) Authorize(ctx context.Context, a authorizer.At
 
 	return authorizer.DecisionDeny, accessReview.Status.Reason, nil
 }
+
+// ConditionsAwareAuthorize implements authorizer.Authorizer for an authorizer that only makes unconditional decisions.
+func (i *impersonationAuthorizer) ConditionsAwareAuthorize(ctx context.Context, a authorizer.Attributes) authorizer.ConditionsAwareDecision {
+	return authorizer.ConditionsAwareDecisionFromParts(i.Authorize(ctx, a))
+}
+
+// EvaluateConditions implements authorizer.Authorizer. Conditions are not supported, so it fails closed.
+func (i *impersonationAuthorizer) EvaluateConditions(context.Context, authorizer.ConditionsAwareDecision, authorizer.ConditionsData) (authorizer.Decision, string, error) {
+	return authorizer.DecisionDeny, "", authorizer.ErrorConditionEvaluationNotSupported
+}

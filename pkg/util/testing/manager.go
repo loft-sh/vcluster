@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+	"sigs.k8s.io/controller-runtime/pkg/recorder"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/conversion"
 )
@@ -52,14 +53,14 @@ func (f *fakeManager) GetEventRecorderFor(string) record.EventRecorder {
 	return &fakeEventBroadcaster{}
 }
 
-func (f *fakeManager) GetEventRecorder(string) events.EventRecorder {
-	recorder := events.NewFakeRecorder(100)
+func (f *fakeManager) GetEventRecorder(string) recorder.EventRecorder {
+	fakeRecorder := events.NewFakeRecorder(100)
 	// Drain events to prevent tests from blocking on Eventf.
 	go func() {
-		for range recorder.Events {
+		for range fakeRecorder.Events {
 		}
 	}()
-	return recorder
+	return fakeRecorder
 }
 
 func (f *fakeManager) GetRESTMapper() meta.RESTMapper { return nil }
