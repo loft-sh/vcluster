@@ -30,6 +30,8 @@ type PasswordCmd struct {
 	Password  string
 	Create    bool
 	Force     bool
+
+	namespaceExplicit bool
 }
 
 func NewResetCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
@@ -71,7 +73,8 @@ vcluster platform reset password --user admin
 		Short: "Resets the password of a user",
 		Long:  description,
 		Args:  cobra.NoArgs,
-		RunE: func(_ *cobra.Command, _ []string) error {
+		RunE: func(c *cobra.Command, _ []string) error {
+			cmd.namespaceExplicit = c.Flags().Changed("namespace")
 			return cmd.Run()
 		},
 	}
@@ -100,6 +103,10 @@ func (cmd *PasswordCmd) Run() error {
 	// check if cluster has platform installed
 	apiResourceList, err := managementClient.Discovery().ServerResourcesForGroupVersion(storagev1.GroupVersion.String())
 	if err != nil {
+		if cmd.usesExternalDatabase(context.Background(), managementClient, clihelper.VClusterPlatformInstallationNamespace) {
+			return externalDatabaseError()
+		}
+
 		return fmt.Errorf("looks like the api group storage.loft.sh couldn't be found (%w). Please make sure you select the kube context the platform was installed in for this command to work", err)
 	}
 	found := false
