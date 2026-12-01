@@ -10,6 +10,8 @@ import (
 
 	vclusterconfig "github.com/loft-sh/vcluster/config"
 	"github.com/olekukonko/tablewriter"
+	"github.com/olekukonko/tablewriter/renderer"
+	"github.com/olekukonko/tablewriter/tw"
 	"gopkg.in/yaml.v2"
 
 	"golang.org/x/exp/maps"
@@ -85,11 +87,18 @@ func updateTableWithDistro(distroName string, versionMap map[string]string, know
 	slices.Reverse(vclusterAPIs)
 
 	buff := &bytes.Buffer{}
-	table := tablewriter.NewWriter(buff)
+	table := tablewriter.NewTable(buff,
+		tablewriter.WithRenderer(renderer.NewMarkdown()),
+		tablewriter.WithHeaderConfig(tw.CellConfig{
+			Formatting: tw.CellFormatting{AutoFormat: tw.Off},
+		}),
+		tablewriter.WithHeaderAlignment(tw.AlignLeft),
+		tablewriter.WithRowAlignment(tw.AlignLeft),
+	)
 	for i, v := range vclusterAPIs {
 		vclusterAPIs[i] = removeRegistry(v)
 	}
-	table.SetHeader(append([]string{""}, vclusterAPIs...))
+	table.Header(append([]string{""}, vclusterAPIs...))
 
 	var issues map[string]issueList
 	switch distroName {
@@ -111,14 +120,16 @@ func updateTableWithDistro(distroName string, versionMap map[string]string, know
 	}
 
 	for i, v := range hostVersions {
-		table.Append(createLine(v, issues[v], vclusterAPIs, i))
+		if err := table.Append(createLine(v, issues[v], vclusterAPIs, i)); err != nil {
+			os.Stderr.WriteString(err.Error())
+			os.Exit(1)
+		}
 	}
 
-	table.SetAlignment(tablewriter.ALIGN_LEFT)
-	table.SetAutoFormatHeaders(false)
-	table.SetBorders(tablewriter.Border{Left: true, Top: false, Right: true, Bottom: false})
-	table.SetCenterSeparator("|")
-	table.Render()
+	if err := table.Render(); err != nil {
+		os.Stderr.WriteString(err.Error())
+		os.Exit(1)
+	}
 
 	return buff
 }
@@ -130,15 +141,28 @@ func createKnownIssue(issues map[string]issueList) string {
 	keys := maps.Keys(issues)
 	slices.Sort(keys)
 	buff := &bytes.Buffer{}
-	table := tablewriter.NewWriter(buff)
-	table.SetHeader([]string{"vCluster Distro Version", "Host K8s Version", "Known Issues"})
+	table := tablewriter.NewTable(buff,
+		tablewriter.WithRenderer(renderer.NewBlueprint(tw.Rendition{Symbols: tw.NewSymbols(tw.StyleASCII)})),
+		tablewriter.WithHeaderConfig(tw.CellConfig{
+			Formatting: tw.CellFormatting{AutoFormat: tw.Off},
+		}),
+		tablewriter.WithHeaderAlignment(tw.AlignLeft),
+		tablewriter.WithRowAlignment(tw.AlignLeft),
+	)
+	table.Header([]string{"VCLUSTER DISTRO VERSION", "HOST K8S VERSION", "KNOWN ISSUES"})
 
 	for _, hostVersion := range keys {
 		for vclusterVersion, issue := range issues[hostVersion] {
-			table.Append([]string{vclusterVersion, hostVersion, issue})
+			if err := table.Append([]string{vclusterVersion, hostVersion, issue}); err != nil {
+				os.Stderr.WriteString(err.Error())
+				os.Exit(1)
+			}
 		}
 	}
-	table.Render()
+	if err := table.Render(); err != nil {
+		os.Stderr.WriteString(err.Error())
+		os.Exit(1)
+	}
 	if buff.Len() > 0 {
 		buff.WriteString("\n")
 	}
