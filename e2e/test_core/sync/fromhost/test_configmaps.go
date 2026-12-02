@@ -10,6 +10,7 @@ import (
 	"github.com/loft-sh/vcluster/e2e/constants"
 	"github.com/loft-sh/vcluster/e2e/labels"
 	"github.com/loft-sh/vcluster/pkg/util/podhelper"
+	"github.com/loft-sh/vcluster/pkg/util/random"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
@@ -381,21 +382,10 @@ func FromHostConfigMapsSpec() {
 				hostNS := "my-ns"
 				cmName := "to-be-deleted"
 
+				// The suite creates my-ns before installing the vCluster, so the chart can grant access to it.
+				// Deleting it would also delete that access, so leave deletion to vcluster teardown.
 				By("creating my-ns namespace on host", func() {
-					_, err := hostClient.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
-						ObjectMeta: metav1.ObjectMeta{Name: hostNS},
-					}, metav1.CreateOptions{})
-					Expect(err).To(Succeed())
-					DeferCleanup(func(ctx context.Context) {
-						err := hostClient.CoreV1().Namespaces().Delete(ctx, hostNS, metav1.DeleteOptions{})
-						if !kerrors.IsNotFound(err) {
-							Expect(err).To(Succeed())
-						}
-						Eventually(func(g Gomega) {
-							_, err := hostClient.CoreV1().Namespaces().Get(ctx, hostNS, metav1.GetOptions{})
-							g.Expect(kerrors.IsNotFound(err)).To(BeTrue())
-						}).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
-					})
+					ensureNamespace(ctx, hostNS)
 				})
 
 				By("creating the to-be-deleted CM in my-ns on host", func() {
@@ -434,21 +424,10 @@ func FromHostConfigMapsSpec() {
 				ns := "same-ns"
 				cmName := "cm-same-ns"
 
+				// The suite creates same-ns before installing the vCluster, so the chart can grant access to it.
+				// Deleting it would also delete that access, so leave deletion to vcluster teardown.
 				By("creating same-ns namespace on host", func() {
-					_, err := hostClient.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
-						ObjectMeta: metav1.ObjectMeta{Name: ns},
-					}, metav1.CreateOptions{})
-					Expect(err).To(Succeed())
-					DeferCleanup(func(ctx context.Context) {
-						err := hostClient.CoreV1().Namespaces().Delete(ctx, ns, metav1.DeleteOptions{})
-						if !kerrors.IsNotFound(err) {
-							Expect(err).To(Succeed())
-						}
-						Eventually(func(g Gomega) {
-							_, err := hostClient.CoreV1().Namespaces().Get(ctx, ns, metav1.GetOptions{})
-							g.Expect(kerrors.IsNotFound(err)).To(BeTrue())
-						}).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
-					})
+					ensureNamespace(ctx, ns)
 				})
 
 				By("creating cm-same-ns CM in same-ns namespace on host", func() {
@@ -474,6 +453,34 @@ func FromHostConfigMapsSpec() {
 						g.Expect(err).To(Succeed())
 						g.Expect(cm.Data["key7"]).To(Equal("value7"))
 					}).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeout).Should(Succeed())
+				})
+			})
+
+			It("only lets the vCluster service account read configmaps in mapped host namespaces", func(ctx context.Context) {
+				// from-host-sync-test/* is a wildcard configmap mapping in the vcluster config.
+				mappedNS := "from-host-sync-test"
+				// from-host-sync-test-2/* is only mapped for secrets.
+				secretsOnlyNS := "from-host-sync-test-2"
+				unmappedNS := "from-host-unmapped-" + random.String(6)
+				canListConfigMaps := func(namespace string) bool {
+					GinkgoHelper()
+					return vClusterCanList(ctx, hostClient, vClusterHostNS, vClusterName, "configmaps", namespace)
+				}
+
+				By("allowing to list configmaps in a mapped host namespace", func() {
+					Expect(canListConfigMaps(mappedNS)).To(BeTrue(), "the vCluster service account must read configmaps in %s", mappedNS)
+				})
+
+				By("denying to list configmaps in a host namespace only mapped for secrets", func() {
+					Expect(canListConfigMaps(secretsOnlyNS)).To(BeFalse(), "the vCluster service account must not read configmaps in %s", secretsOnlyNS)
+				})
+
+				By("denying to list configmaps in an unmapped host namespace", func() {
+					Expect(canListConfigMaps(unmappedNS)).To(BeFalse(), "the vCluster service account must not read configmaps in %s", unmappedNS)
+				})
+
+				By("denying to list configmaps across all host namespaces", func() {
+					Expect(canListConfigMaps(metav1.NamespaceAll)).To(BeFalse(), "the vCluster service account must not read configmaps cluster wide")
 				})
 			})
 		})

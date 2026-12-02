@@ -9,6 +9,7 @@ import (
 	"github.com/loft-sh/vcluster/e2e/constants"
 	"github.com/loft-sh/vcluster/e2e/labels"
 	"github.com/loft-sh/vcluster/pkg/util/podhelper"
+	"github.com/loft-sh/vcluster/pkg/util/random"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
@@ -389,6 +390,34 @@ func FromHostSecretsSpec() {
 					Expect(envs).To(HaveKeyWithValue("UPDATED_ENV", "one"))
 					Expect(envs).To(HaveKeyWithValue("ENV_FROM_DEFAULT_NS", "one"))
 					Expect(envs).To(HaveKeyWithValue("ANOTHER_ENV_FROM_DEFAULT_NS", "two"))
+				})
+			})
+
+			It("only lets the vCluster service account read secrets in mapped host namespaces", func(ctx context.Context) {
+				// from-host-sync-test-2/* is a wildcard secret mapping in the vcluster config.
+				mappedNS := "from-host-sync-test-2"
+				// from-host-sync-test/* is only mapped for configmaps.
+				configMapsOnlyNS := "from-host-sync-test"
+				unmappedNS := "from-host-unmapped-" + random.String(6)
+				canListSecrets := func(namespace string) bool {
+					GinkgoHelper()
+					return vClusterCanList(ctx, hostClient, vClusterHostNS, vClusterName, "secrets", namespace)
+				}
+
+				By("allowing to list secrets in a mapped host namespace", func() {
+					Expect(canListSecrets(mappedNS)).To(BeTrue(), "the vCluster service account must read secrets in %s", mappedNS)
+				})
+
+				By("denying to list secrets in a host namespace only mapped for configmaps", func() {
+					Expect(canListSecrets(configMapsOnlyNS)).To(BeFalse(), "the vCluster service account must not read secrets in %s", configMapsOnlyNS)
+				})
+
+				By("denying to list secrets in an unmapped host namespace", func() {
+					Expect(canListSecrets(unmappedNS)).To(BeFalse(), "the vCluster service account must not read secrets in %s", unmappedNS)
+				})
+
+				By("denying to list secrets across all host namespaces", func() {
+					Expect(canListSecrets(metav1.NamespaceAll)).To(BeFalse(), "the vCluster service account must not read secrets cluster wide")
 				})
 			})
 		})
