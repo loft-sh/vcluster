@@ -34,10 +34,12 @@ import (
 	"github.com/loft-sh/vcluster/pkg/telemetry"
 	"github.com/loft-sh/vcluster/pkg/upgrade"
 	"github.com/loft-sh/vcluster/pkg/util/clihelper"
+	"github.com/loft-sh/vcluster/pkg/util/osutil"
 	"github.com/samber/lo"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/mod/semver"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/yaml"
 )
 
@@ -588,12 +590,26 @@ func ensureVClusterJoinToken(globalFlags *flags.GlobalFlags, vClusterName string
 		}
 
 		token := random.String(64)
-		err = os.WriteFile(tokenPath, []byte(token), 0644)
+		// owner-only, so a token written under sudo must go back to the
+		// invoking user or a later run without sudo cannot read it
+		err = osutil.WriteFileForInvokingUser(tokenPath, []byte(token))
 		if err != nil {
 			return "", fmt.Errorf("write token file: %w", err)
 		}
 		return token, nil
 	}
+
+	// Older CLI versions wrote the token world-readable. Tightening it is best
+	// effort: a filesystem that rejects chmod (EROFS, ENOTSUP) must not keep a
+	// readable token from being used, or vcluster delete cannot clean up.
+	before := osutil.StatBefore(tokenPath)
+	err = osutil.RestrictFileToOwner(tokenPath)
+	if err != nil {
+		klog.Warningf("Could not restrict permissions of token file: %v", err)
+	}
+	// a token an older CLI wrote readable under sudo stays readable to the
+	// invoking user, so vcluster delete without sudo can still clean up
+	osutil.FixFileOwnershipUnderSudo(tokenPath, before)
 
 	token, err := os.ReadFile(tokenPath)
 	if err != nil {

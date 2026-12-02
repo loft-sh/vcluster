@@ -21,6 +21,7 @@ import (
 	"github.com/loft-sh/vcluster/pkg/config"
 	"github.com/loft-sh/vcluster/pkg/kubeadm"
 	"github.com/loft-sh/vcluster/pkg/util/certhelper"
+	"github.com/loft-sh/vcluster/pkg/util/osutil"
 	"golang.org/x/exp/maps"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -60,6 +61,16 @@ func Generate(ctx context.Context, serviceCIDR, certificatesDir string, options 
 	err = EnsureCerts(ctx, currentNamespace, currentNamespaceClient, certificatesDir, options, kubeadmConfig)
 	if err != nil {
 		return fmt.Errorf("ensure certs: %w", err)
+	}
+
+	// This is hardening only, so a failure must not stop the control plane.
+	// Backups made by older versions during rotation hold copies of the same
+	// keys with the same loose modes, so they are tightened as well.
+	for _, dir := range []string{certificatesDir, pkiBackupsDir(certificatesDir)} {
+		err = osutil.RestrictTreeToOwner(dir)
+		if err != nil {
+			klog.Warningf("Could not restrict permissions of %s: %v", dir, err)
+		}
 	}
 
 	return nil
@@ -394,12 +405,12 @@ func downloadCertsFromSecret(
 		}
 
 		name = filepath.Join(certificateDir, name)
-		err := os.MkdirAll(filepath.Dir(name), 0777)
+		err := osutil.MkdirAllOwnerOnly(filepath.Dir(name))
 		if err != nil {
-			return fmt.Errorf("create directory %s", filepath.Dir(name))
+			return fmt.Errorf("create directory %s: %w", filepath.Dir(name), err)
 		}
 
-		err = os.WriteFile(name, fileBytes, 0666)
+		err = osutil.WriteOwnerOnlyFile(name, fileBytes)
 		if err != nil {
 			return fmt.Errorf("write %s: %w", name, err)
 		}
@@ -585,7 +596,7 @@ func copyFileIfNotExists(src, dst string) error {
 			return fmt.Errorf("read %s: %w", src, err)
 		}
 
-		return os.WriteFile(dst, srcBytes, 0666)
+		return osutil.WriteOwnerOnlyFile(dst, srcBytes)
 	}
 	return nil
 }

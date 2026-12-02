@@ -22,6 +22,7 @@ import (
 	"github.com/loft-sh/vcluster/pkg/cli/localkubernetes"
 	"github.com/loft-sh/vcluster/pkg/lifecycle"
 	"github.com/loft-sh/vcluster/pkg/util/clihelper"
+	"github.com/loft-sh/vcluster/pkg/util/osutil"
 	"github.com/loft-sh/vcluster/pkg/util/portforward"
 	"github.com/loft-sh/vcluster/pkg/util/serviceaccount"
 	"github.com/samber/lo"
@@ -191,11 +192,13 @@ func writeKubeConfig(kubeConfig *clientcmdapi.Config, vClusterName string, optio
 			return errors.New("nil authConfig")
 		}
 
+		defaultKubeConfig := clientcmd.NewDefaultClientConfigLoadingRules().GetDefaultFilename()
+		before := osutil.StatBefore(defaultKubeConfig)
 		err = clihelper.UpdateKubeConfig(options.KubeConfigContextName, clusterConfig, authConfig, true)
 		if err != nil {
 			return err
 		}
-		fixFileOwnershipUnderSudo(clientcmd.NewDefaultClientConfigLoadingRules().GetDefaultFilename())
+		osutil.FixFileOwnershipUnderSudo(defaultKubeConfig, before)
 
 		log.Donef("Switched active kube context to %s", options.KubeConfigContextName)
 		if !options.BackgroundProxy && portForwarding {
@@ -226,11 +229,10 @@ func writeKubeConfig(kubeConfig *clientcmdapi.Config, vClusterName string, optio
 			log.WriteString(logrus.InfoLevel, "- Use `kubectl get namespaces` to access the vcluster\n")
 		}
 	} else {
-		err = os.WriteFile(options.KubeConfig, out, 0666)
+		err = osutil.WriteFileForInvokingUser(options.KubeConfig, out)
 		if err != nil {
 			return fmt.Errorf("write kube config: %w", err)
 		}
-		fixFileOwnershipUnderSudo(options.KubeConfig)
 
 		log.Donef("Virtual cluster kube config written to: %s", options.KubeConfig)
 		if options.Server == "" {

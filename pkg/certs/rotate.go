@@ -14,6 +14,7 @@ import (
 	"github.com/loft-sh/log"
 	"github.com/loft-sh/vcluster/pkg/config"
 	setupconfig "github.com/loft-sh/vcluster/pkg/setup/config"
+	"github.com/loft-sh/vcluster/pkg/util/osutil"
 	"github.com/loft-sh/vcluster/pkg/util/servicecidr"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -105,11 +106,17 @@ func Rotate(ctx context.Context,
 	return SyncSecret(ctx, vConfig.HostNamespace, CertSecretName(vConfig.Name), pkiPath, vConfig.HostClient)
 }
 
+// pkiBackupsDir returns the directory next to pkiPath that holds the
+// timestamped PKI backups.
+func pkiBackupsDir(pkiPath string) string {
+	return filepath.Join(pkiPath, "..", "pki.bak")
+}
+
 // backupPKI creates a timestamped backup of the PKI directory and returns the
 // backup path. Used by both manual rotation and the runtime cert watcher.
 func backupPKI(pkiPath string) (string, error) {
 	backupDirName := fmt.Sprintf("%d", time.Now().Unix())
-	backupDir := filepath.Join(pkiPath, "../pki.bak/"+backupDirName)
+	backupDir := filepath.Join(pkiBackupsDir(pkiPath), backupDirName)
 	if err := backupDirectory(pkiPath, backupDir); err != nil {
 		return "", err
 	}
@@ -131,7 +138,7 @@ func removeStandaloneEtcdCerts(pkiPath string) error {
 }
 
 func backupDirectory(src, dst string) error {
-	if err := os.MkdirAll(dst, 0755); err != nil {
+	if err := os.MkdirAll(dst, osutil.OwnerOnlyDirMode); err != nil {
 		return fmt.Errorf("creating destination directory: %w", err)
 	}
 
@@ -147,7 +154,7 @@ func backupDirectory(src, dst string) error {
 		dstPath := filepath.Join(dst, relPath)
 
 		if d.IsDir() {
-			return os.MkdirAll(dstPath, 0755)
+			return os.MkdirAll(dstPath, osutil.OwnerOnlyDirMode)
 		}
 
 		return copyFile(path, dstPath)
