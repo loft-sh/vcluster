@@ -57,7 +57,6 @@ netlify.toml @loft-sh/eng-docs-admin
 
 # Tests
 /test/ @loft-sh/eng-qa @loft-sh/eng-dev-vcluster-platform
-/e2e/ @loft-sh/eng-qa
 
 # Paths
 
