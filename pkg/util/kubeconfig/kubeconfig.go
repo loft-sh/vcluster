@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 
+	"github.com/loft-sh/vcluster/pkg/util/osutil"
 	"github.com/loft-sh/vcluster/pkg/util/translate"
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
@@ -47,7 +48,7 @@ func WriteKubeConfig(ctx context.Context, currentNamespaceClient client.Client, 
 	// intentionally ignore errors as this may fail for non root user, or if securityContext.readOnlyRootFilesystem = true
 	err = os.MkdirAll("/root/.kube", 0755)
 	if err == nil {
-		err = os.WriteFile("/root/.kube/config", out, 0666)
+		err = osutil.WriteOwnerOnlyFile("/root/.kube/config", out)
 		if err != nil {
 			klog.Infof("Failed writing /root/.kube/config file: %v ; This error might be expected if you are running as non-root user or securityContext.readOnlyRootFilesystem = true", err)
 		}

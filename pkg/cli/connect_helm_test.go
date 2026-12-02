@@ -1,10 +1,16 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 
+	"github.com/loft-sh/log"
 	"github.com/loft-sh/vcluster/pkg/cli/flags"
+	"github.com/loft-sh/vcluster/pkg/util/osutil"
 	"gotest.tools/v3/assert"
+	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
@@ -98,4 +104,40 @@ func TestExchangeContextName(t *testing.T) {
 
 		assert.DeepEqual(t, newConfig, testCase.expectedConfig)
 	}
+}
+
+// TestWriteKubeConfigToFileIsOwnerOnly covers the --kube-config branch the
+// helm, docker and platform connect drivers share: it holds admin credentials.
+func TestWriteKubeConfigToFileIsOwnerOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no POSIX file modes")
+	}
+	// FixFileOwnershipUnderSudo must not act if the tests run under sudo
+	t.Setenv("SUDO_USER", "")
+
+	kubeConfig := clientcmdapi.NewConfig()
+	kubeConfig.Clusters["my-vcluster"] = &clientcmdapi.Cluster{Server: "https://127.0.0.1:8443"}
+	kubeConfig.AuthInfos["my-vcluster"] = &clientcmdapi.AuthInfo{Token: "admin-token"}
+	kubeConfig.Contexts["my-vcluster"] = &clientcmdapi.Context{Cluster: "my-vcluster", AuthInfo: "my-vcluster"}
+	kubeConfig.CurrentContext = "my-vcluster"
+
+	// a kubeconfig an older CLI left world-readable and writable; os.WriteFile
+	// alone would keep that mode
+	path := filepath.Join(t.TempDir(), "kubeconfig.yaml")
+	assert.NilError(t, os.WriteFile(path, []byte("old"), 0o600))
+	assert.NilError(t, os.Chmod(path, 0o666))
+
+	options := &ConnectOptions{KubeConfig: path, UpdateCurrent: false, Server: "https://127.0.0.1:8443"}
+	err := writeKubeConfig(kubeConfig, "my-vcluster", options, &flags.GlobalFlags{}, false, log.Discard)
+	assert.NilError(t, err)
+
+	info, err := os.Stat(path)
+	assert.NilError(t, err)
+	assert.Equal(t, info.Mode().Perm(), osutil.OwnerOnlyFileMode)
+
+	want, err := clientcmd.Write(*kubeConfig)
+	assert.NilError(t, err)
+	got, err := os.ReadFile(path)
+	assert.NilError(t, err)
+	assert.Equal(t, string(got), string(want))
 }
