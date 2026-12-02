@@ -230,7 +230,7 @@ type VClusterValues struct {
 	Env               []map[string]interface{} `json:"env,omitempty"`
 	Resources         map[string]interface{}   `json:"resources,omitempty"`
 
-	// this is only provided in context of k0s right now
+	// PriorityClassName sets the priority class name. It is only provided in the context of k0s right now.
 	PriorityClassName string `json:"priorityClassName,omitempty"`
 }
 
@@ -382,7 +382,7 @@ type IsolationLimitRangeValues struct {
 
 type NetworkPolicyValues struct {
 	Enabled             *bool                      `json:"enabled,omitempty"`
-	OutgoingConnections config.OutgoingConnections `json:"outgoingConnections,omitempty"`
+	OutgoingConnections config.OutgoingConnections `json:"outgoingConnections,omitempty"` //nolint:staticcheck // SA1019: legacy config keeps the deprecated type for migration
 }
 
 type InitValues struct {

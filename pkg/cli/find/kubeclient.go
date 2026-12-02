@@ -30,7 +30,7 @@ func getStandaloneKubeClientConfig(vConfig *vclusterconfig.VirtualClusterConfig)
 		return nil, fmt.Errorf("standalone config is nil")
 	}
 
-	kubeConfigPath := vConfig.Experimental.VirtualClusterKubeConfig.KubeConfig
+	kubeConfigPath := vConfig.Experimental.VirtualClusterKubeConfig.KubeConfig //nolint:staticcheck // SA1019: still read for backwards compatibility
 	if kubeConfigPath == "" {
 		dataDir := vConfig.ControlPlane.Standalone.DataDir
 		if dataDir == "" {

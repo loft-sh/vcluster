@@ -49,7 +49,7 @@ func (v VirtualClusterConfig) VirtualClusterKubeConfig() config.VirtualClusterKu
 		RequestHeaderCACert: constants.RequestHeaderCACert,
 	}
 
-	retConfig := v.Experimental.VirtualClusterKubeConfig
+	retConfig := v.Experimental.VirtualClusterKubeConfig //nolint:staticcheck // SA1019: still read for backwards compatibility
 	if retConfig.KubeConfig == "" {
 		retConfig.KubeConfig = distroConfig.KubeConfig
 	}
@@ -75,7 +75,7 @@ func (v VirtualClusterConfig) VirtualClusterKubeConfig() config.VirtualClusterKu
 // LegacyOptions converts the config to the legacy cluster options
 func (v VirtualClusterConfig) LegacyOptions() (*legacyconfig.LegacyVirtualClusterOptions, error) {
 	legacyPlugins := []string{}
-	for pluginName, plugin := range v.Plugin {
+	for pluginName, plugin := range v.Plugin { //nolint:staticcheck // SA1019: legacy plugins are still supported
 		if plugin.Version != "" && !plugin.Optional {
 			continue
 		}

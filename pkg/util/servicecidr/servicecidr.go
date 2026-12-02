@@ -25,8 +25,8 @@ const (
 )
 
 func GetServiceCIDR(ctx context.Context, vConfig *config.Config, client kubernetes.Interface, vClusterServiceName, vClusterNamespace string) (string, error) {
-	if vConfig.ServiceCIDR != "" {
-		return vConfig.ServiceCIDR, nil
+	if vConfig.ServiceCIDR != "" { //nolint:staticcheck // SA1019: the deprecated top-level serviceCIDR still overrides detection
+		return vConfig.ServiceCIDR, nil //nolint:staticcheck // SA1019: the deprecated top-level serviceCIDR still overrides detection
 	} else if vConfig.PrivateNodes.Enabled {
 		if vConfig.Networking.ServiceCIDR != "" {
 			return vConfig.Networking.ServiceCIDR, nil

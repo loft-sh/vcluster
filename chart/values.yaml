@@ -1,174 +1,174 @@
-# Sync describes how to sync resources from the virtual cluster to host cluster and back.
+# Sync configures how to sync resources from the cluster to control plane cluster and back.
 sync:
-  # Configure resources to sync from the virtual cluster to the host cluster.
+  # ToHost configures resources to sync from the cluster to the control plane cluster.
   toHost:
-    # Services defines if services created within the virtual cluster should get synced to the host cluster.
+    # Services configures whether services created within the cluster should get synced to the control plane cluster.
     services:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: true
-    # Endpoints defines if endpoints created within the virtual cluster should get synced to the host cluster.
+    # Endpoints configures whether endpoints created within the cluster should get synced to the control plane cluster.
     endpoints:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: true
-    # EndpointSlices defines if endpointslices created within the virtual cluster should get synced to the host cluster.
+    # EndpointSlices configures whether endpointslices created within the cluster should get synced to the control plane cluster.
     endpointSlices:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: true
-    # PersistentVolumeClaims defines if persistent volume claims created within the virtual cluster should get synced to the host cluster.
+    # PersistentVolumeClaims configures whether persistent volume claims created within the cluster should get synced to the control plane cluster.
     persistentVolumeClaims:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: true
-    # ConfigMaps defines if config maps created within the virtual cluster should get synced to the host cluster.
+    # ConfigMaps configures whether config maps created within the cluster should get synced to the control plane cluster.
     configMaps:
       enabled: true
-      # All defines if all resources of that type should get synced or only the necessary ones that are needed.
+      # All determines whether all resources of that type should get synced or only the necessary ones that are needed.
       all: false
-    # Secrets defines if secrets created within the virtual cluster should get synced to the host cluster.
+    # Secrets configures whether secrets created within the cluster should get synced to the control plane cluster.
     secrets:
       enabled: true
-      # All defines if all resources of that type should get synced or only the necessary ones that are needed.
+      # All determines whether all resources of that type should get synced or only the necessary ones that are needed.
       all: false
-    # Pods defines if pods created within the virtual cluster should get synced to the host cluster.
+    # Pods configures whether pods created within the cluster should get synced to the control plane cluster.
     pods:
-      # Enabled defines if pod syncing should be enabled.
+      # Enabled enables pod syncing.
       enabled: true
       # TranslateImage maps an image to another image that should be used instead. For example this can be used to rewrite
-      # a certain image that is used within the virtual cluster to be another image on the host cluster
+      # a certain image that is used within the cluster to be another image on the control plane cluster.
       translateImage: {}
-      # EnforceTolerations will add the specified tolerations to all pods synced by the virtual cluster.
+      # EnforceTolerations adds the specified tolerations to all pods synced by the cluster.
       enforceTolerations: []
-      # HybridScheduling is used to enable and configure hybrid scheduling for pods in the virtual cluster.
+      # HybridScheduling enables and configures hybrid scheduling for pods in the cluster.
       hybridScheduling:
-        # Enabled specifies if hybrid scheduling is enabled.
+        # Enabled enables hybrid scheduling.
         enabled: false
-        # HostSchedulers is a list of schedulers that are deployed on the host cluster.
+        # HostSchedulers lists the schedulers that are deployed on the control plane cluster.
         hostSchedulers: []
-      # UseSecretsForSATokens will use secrets to save the generated service account tokens by virtual cluster instead of using a
+      # UseSecretsForSATokens uses secrets to save the generated service account tokens by cluster instead of using a
       # pod annotation.
       useSecretsForSATokens: false
-      # RuntimeClassName is the runtime class to set for synced pods.
+      # RuntimeClassName sets the runtime class for synced pods.
       runtimeClassName: ""
-      # PriorityClassName is the priority class to set for synced pods.
+      # PriorityClassName sets the priority class for synced pods.
       priorityClassName: ""
-      # RewriteHosts is a special option needed to rewrite statefulset containers to allow the correct FQDN. virtual cluster will add
+      # RewriteHosts configures a special option needed to rewrite statefulset containers to allow the correct FQDN. cluster will add
       # a small container to each stateful set pod that will initially rewrite the /etc/hosts file to match the FQDN expected by
-      # the virtual cluster.
+      # the cluster.
       rewriteHosts:
-        # Enabled specifies if rewriting stateful set pods should be enabled.
+        # Enabled enables rewriting stateful set pods.
         enabled: true
-        # InitContainer holds extra options for the init container used by vCluster to rewrite the FQDN for stateful set pods.
+        # InitContainer configures extra options for the init container used by vCluster to rewrite the FQDN for stateful set pods.
         initContainer:
-          # Image is the image virtual cluster should use to rewrite this FQDN.
+          # Image sets the image cluster should use to rewrite this FQDN.
           image:
-            # Registry is the registry of the container image, e.g. my-registry.com or ghcr.io. This setting can be globally
+            # Registry sets the registry of the container image, e.g. my-registry.com or ghcr.io. This setting can be globally
             # overridden via the controlPlane.advanced.defaultImageRegistry option. Empty means docker hub.
             registry: "mirror.gcr.io"
-            # Repository is the repository of the container image, e.g. my-repo/my-image
+            # Repository sets the repository of the container image, e.g. my-repo/my-image.
             repository: library/alpine
-            # Tag is the tag of the container image, and is the default version.
+            # Tag sets the tag of the container image, which is the default version.
             tag: "3.20"
-          # Resources are the resources that should be assigned to the init container for each stateful set init container.
+          # Resources sets the resources that should be assigned to the init container for each stateful set init container.
           resources:
-            # Limits are resource limits for the container
+            # Limits sets resource limits for the container.
             limits:
               cpu: 30m
               memory: 64Mi
-            # Requests are minimal resources that will be consumed by the container
+            # Requests sets minimal resources that will be consumed by the container.
             requests:
               cpu: 30m
               memory: 64Mi
-    # Ingresses defines if ingresses created within the virtual cluster should get synced to the host cluster.
+    # Ingresses configures whether ingresses created within the cluster should get synced to the control plane cluster.
     ingresses:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # GatewayAPI defines Gateway API resources created within the tenant cluster that should get synced to the control plane cluster.
-    # Setting enabled: true turns on Gateway and HTTPRoute sync, imports control plane cluster GatewayClasses so tenant Gateways can resolve them, and serves tenant ReferenceGrants for validation; TLSRoutes and BackendTLSPolicies must be enabled individually.
+    # GatewayAPI defines Gateway API resources created within the cluster that should get synced to the control plane cluster.
+    # Setting enabled: true turns on Gateway and HTTPRoute sync, imports control plane cluster GatewayClasses so Gateways in the cluster can resolve them, and serves the cluster's ReferenceGrants for validation; TLSRoutes and BackendTLSPolicies must be enabled individually.
     gatewayApi:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
       # HTTPRoutes configures HTTPRoute sync to the control plane cluster.
       httpRoutes:
-        # Enabled defines if this option should be enabled.
+        # Enabled enables this option.
         enabled: false
-      # Gateways configures tenant-created Gateway sync to the control plane cluster.
+      # Gateways configures sync of Gateways created in the cluster to the control plane cluster.
       gateways:
-        # Enabled defines if this option should be enabled.
+        # Enabled enables this option.
         enabled: false
       # TLSRoutes configures TLSRoute sync to the control plane cluster.
       tlsRoutes:
-        # Enabled defines if this option should be enabled.
+        # Enabled enables this option.
         enabled: false
       # BackendTLSPolicies configures BackendTLSPolicy sync to the control plane cluster.
       backendTLSPolicies:
-        # Enabled defines if this option should be enabled.
+        # Enabled enables this option.
         enabled: false
       # ReferenceGrants configures ReferenceGrant sync to the control plane cluster. Enabled may be "auto", "true", or "false".
-      # In auto mode grants follow route sync and are validated within the tenant cluster; they sync to the control plane cluster only when namespace sync is also enabled.
+      # In auto mode grants follow route sync and are validated within the cluster; they sync to the control plane cluster only when namespace sync is also enabled.
       referenceGrants:
-        # Enabled defines if this option should be enabled.
+        # Enabled enables this option.
         enabled: auto
-    # PriorityClasses defines if priority classes created within the virtual cluster should get synced to the host cluster.
+    # PriorityClasses configures whether priority classes created within the cluster should get synced to the control plane cluster.
     priorityClasses:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # NetworkPolicies defines if network policies created within the virtual cluster should get synced to the host cluster.
+    # NetworkPolicies configures whether network policies created within the cluster should get synced to the control plane cluster.
     networkPolicies:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # VolumeSnapshots defines if volume snapshots created within the virtual cluster should get synced to the host cluster.
+    # VolumeSnapshots configures whether volume snapshots created within the cluster should get synced to the control plane cluster.
     volumeSnapshots:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # VolumeSnapshotContents defines if volume snapshot contents created within the virtual cluster should get synced to the host cluster.
+    # VolumeSnapshotContents configures whether volume snapshot contents created within the cluster should get synced to the control plane cluster.
     volumeSnapshotContents:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # PodDisruptionBudgets defines if pod disruption budgets created within the virtual cluster should get synced to the host cluster.
+    # PodDisruptionBudgets configures whether pod disruption budgets created within the cluster should get synced to the control plane cluster.
     podDisruptionBudgets:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # ServiceAccounts defines if service accounts created within the virtual cluster should get synced to the host cluster.
+    # ServiceAccounts configures whether service accounts created within the cluster should get synced to the control plane cluster.
     serviceAccounts:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # StorageClasses defines if storage classes created within the virtual cluster should get synced to the host cluster.
+    # StorageClasses configures whether storage classes created within the cluster should get synced to the control plane cluster.
     storageClasses:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # PersistentVolumes defines if persistent volumes created within the virtual cluster should get synced to the host cluster.
+    # PersistentVolumes configures whether persistent volumes created within the cluster should get synced to the control plane cluster.
     persistentVolumes:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # Namespaces defines if namespaces created within the virtual cluster should get synced to the host cluster.
+    # Namespaces configures whether namespaces created within the cluster should get synced to the control plane cluster.
     namespaces:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-      # MappingsOnly defines if creation of namespaces not matched by mappings should be allowed.
+      # MappingsOnly determines whether requests are restricted to namespaces matched by mappings. Creating or operating in any other namespace, except default, is rejected.
       mappingsOnly: false
-    # ResourceClaim defines if resource claims created within the virtual cluster should get synced to the host cluster.
+    # ResourceClaims configures whether resource claims created within the cluster should get synced to the control plane cluster.
     resourceClaims:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # ResourceClaimTemplates defines if resourceClaimTemplates created within the virtual cluster should get synced to the host cluster.
+    # ResourceClaimTemplates configures whether resourceClaimTemplates created within the cluster should get synced to the control plane cluster.
     resourceClaimTemplates:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
   
-  # Configure what resources vCluster should sync from the host cluster to the virtual cluster.
+  # FromHost configures what resources vCluster should sync from the control plane cluster to the cluster.
   fromHost:
-    # Events defines if events should get synced from the host cluster to the virtual cluster, but not back.
+    # Events configures whether events should get synced from the control plane cluster to the cluster, but not back.
     events:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: true
-    # ConfigMaps defines if config maps in the host should get synced to the virtual cluster.
+    # ConfigMaps configures whether config maps in the control plane cluster should get synced to the cluster.
     configMaps:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-      # Mappings for Namespace and Object
+      # Mappings defines mappings for Namespace and Object.
       mappings:
-        # ByName is a map of control-plane-object-namespace/control-plane-object-name: tenant-object-namespace/tenant-object-name.
+        # ByName defines a map of control-plane-object-namespace/control-plane-object-name: cluster-object-namespace/cluster-object-name.
         # There are several wildcards supported:
-        # 1. To match all objects in a control plane namespace and sync them to a different namespace in the tenant cluster:
+        # 1. To match all objects in a control plane namespace and sync them to a different namespace in the cluster:
         # byName:
         #   "foo/*": "foo-in-virtual/*"
         # 2. To match a specific object in the control plane namespace and sync it to the same namespace with the same name:
@@ -177,46 +177,46 @@ sync:
         # 3. To match a specific object in the control plane namespace and sync it to the same namespace with a different name:
         # byName:
         #   "foo/my-object": "foo/my-virtual-object"
-        # 4. To match all objects in the vCluster namespace and sync them to a different namespace in the tenant cluster:
+        # 4. To match all objects in the vCluster namespace and sync them to a different namespace in the cluster:
         # byName:
         #   "": "my-virtual-namespace/*"
-        # 5. To match specific objects in the vCluster namespace and sync them to a different namespace in the tenant cluster:
+        # 5. To match specific objects in the vCluster namespace and sync them to a different namespace in the cluster:
         # byName:
         #   "/my-object": "my-virtual-namespace/my-object"
         byName: {}
-    # CSIDrivers defines if csi drivers should get synced from the host cluster to the virtual cluster, but not back. If auto, is automatically enabled when the virtual scheduler is enabled.
+    # CSIDrivers configures whether csi drivers should get synced from the control plane cluster to the cluster, but not back. If auto, is automatically enabled when the virtual scheduler is enabled.
     csiDrivers:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: auto
-    # CSINodes defines if csi nodes should get synced from the host cluster to the virtual cluster, but not back. If auto, is automatically enabled when the virtual scheduler is enabled.
+    # CSINodes configures whether csi nodes should get synced from the control plane cluster to the cluster, but not back. If auto, is automatically enabled when the virtual scheduler is enabled.
     csiNodes:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: auto
-    # CSIStorageCapacities defines if csi storage capacities should get synced from the host cluster to the virtual cluster, but not back. If auto, is automatically enabled when the virtual scheduler is enabled.
+    # CSIStorageCapacities configures whether csi storage capacities should get synced from the control plane cluster to the cluster, but not back. If auto, is automatically enabled when the virtual scheduler is enabled.
     csiStorageCapacities:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: auto
-    # StorageClasses defines if storage classes should get synced from the host cluster to the virtual cluster, but not back. If auto, is automatically enabled when the virtual scheduler is enabled.
+    # StorageClasses configures whether storage classes should get synced from the control plane cluster to the cluster, but not back. If auto, is automatically enabled when the virtual scheduler is enabled.
     storageClasses:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: auto
-    # IngressClasses defines if ingress classes should get synced from the host cluster to the virtual cluster, but not back.
+    # IngressClasses configures whether ingress classes should get synced from the control plane cluster to the cluster, but not back.
     ingressClasses:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # GatewayClasses defines if gateway classes should get synced from the control plane cluster to the tenant cluster, but not back.
+    # GatewayClasses configures whether gateway classes should get synced from the control plane cluster to the cluster, but not back.
     gatewayClasses:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # Gateways defines if selected control plane Gateways should get synced from the control plane cluster to the tenant cluster, but not back.
+    # Gateways configures whether selected control plane Gateways should get synced from the control plane cluster to the cluster, but not back.
     gateways:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-      # Mappings define control plane Gateway namespace/name to tenant-facing namespace/name placement.
+      # Mappings defines control plane Gateway namespace/name to cluster namespace/name placement.
       mappings:
-        # ByName is a map of control-plane-object-namespace/control-plane-object-name: tenant-object-namespace/tenant-object-name.
+        # ByName defines a map of control-plane-object-namespace/control-plane-object-name: cluster-object-namespace/cluster-object-name.
         # There are several wildcards supported:
-        # 1. To match all objects in a control plane namespace and sync them to a different namespace in the tenant cluster:
+        # 1. To match all objects in a control plane namespace and sync them to a different namespace in the cluster:
         # byName:
         #   "foo/*": "foo-in-virtual/*"
         # 2. To match a specific object in the control plane namespace and sync it to the same namespace with the same name:
@@ -225,59 +225,66 @@ sync:
         # 3. To match a specific object in the control plane namespace and sync it to the same namespace with a different name:
         # byName:
         #   "foo/my-object": "foo/my-virtual-object"
-        # 4. To match all objects in the vCluster namespace and sync them to a different namespace in the tenant cluster:
+        # 4. To match all objects in the vCluster namespace and sync them to a different namespace in the cluster:
         # byName:
         #   "": "my-virtual-namespace/*"
-        # 5. To match specific objects in the vCluster namespace and sync them to a different namespace in the tenant cluster:
+        # 5. To match specific objects in the vCluster namespace and sync them to a different namespace in the cluster:
         # byName:
         #   "/my-object": "my-virtual-namespace/my-object"
         byName: {}
       # Selector defines the selector to use for the resource. If not set, all resources of that type will be synced.
       selector: {}
-      # AllowedRoutes configures the tenant-facing allowedRoutes policy shown on imported Gateways and enforced for Routes.
+      # AllowedRoutes configures the allowedRoutes policy shown in the cluster on imported Gateways and enforced for Routes.
       allowedRoutes:
+        # DefaultVirtualNamespacePolicy sets the allowedRoutes namespace policy applied to every listener of imported Gateways that have no matching override.
+        # If GatewayVirtualNamespacePolicy.From is empty (the default), the imported listeners' allowedRoutes are cleared, so only routes in the imported Gateway's own namespace can attach.
         defaultVirtualNamespacePolicy: {}
+        # Overrides lists per-Gateway overrides of the allowedRoutes policy and allowed hostnames, matched by control plane Gateway namespace and name.
         overrides: []
       # Status configures how Gateway status is mirrored.
       status:
+        # ExposeAddresses determines whether the control plane Gateway's status addresses are copied to the imported Gateway. Defaults to false.
         exposeAddresses: false
       # Metadata configures imported Gateway metadata visibility.
       metadata:
+        # ExposeSourceGateway determines whether the imported Gateway gets the vcluster.loft.sh/source-gateway annotation with the control plane Gateway's namespace and name. Defaults to false.
         exposeSourceGateway: false
       # Sanitize configures sensitive control plane field sanitization.
       sanitize:
+        # CertificateRefs determines whether listener TLS certificateRefs are removed from the imported Gateway. Defaults to true.
         certificateRefs: true
+        # Infrastructure determines whether spec.infrastructure is removed from the imported Gateway. Defaults to true.
         infrastructure: true
-    # RuntimeClasses defines if runtime classes should get synced from the host cluster to the virtual cluster, but not back.
+    # RuntimeClasses configures whether runtime classes should get synced from the control plane cluster to the cluster, but not back.
     runtimeClasses:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # PriorityClasses defines if priority classes classes should get synced from the host cluster to the virtual cluster, but not back.
+    # PriorityClasses configures whether priority classes should get synced from the control plane cluster to the cluster, but not back.
     priorityClasses:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # Nodes defines if nodes should get synced from the host cluster to the virtual cluster, but not back.
+    # Nodes configures whether nodes should get synced from the control plane cluster to the cluster, but not back.
     nodes:
-      # Enabled specifies if syncing real nodes should be enabled. If this is disabled, vCluster will create fake nodes instead.
+      # Enabled enables syncing real nodes. If this is disabled, vCluster will create fake nodes instead.
       enabled: false
-      # SyncBackChanges enables syncing labels and taints from the virtual cluster to the host cluster. If this is enabled someone within the virtual cluster will be able to change the labels and taints of the host cluster node.
+      # SyncBackChanges enables syncing labels and taints from the cluster to the control plane cluster. If this is enabled someone within the cluster will be able to change the labels and taints of the control plane cluster node.
       syncBackChanges: false
-      # ClearImageStatus will erase the image status when syncing a node. This allows to hide images that are pulled by the node.
+      # ClearImageStatus erases the image status when syncing a node. This allows to hide images that are pulled by the node.
       clearImageStatus: false
-      # Selector can be used to define more granular what nodes should get synced from the host cluster to the virtual cluster.
+      # Selector defines more granularly which nodes should get synced from the control plane cluster to the cluster.
       selector:
-        # All specifies if all nodes should get synced by vCluster from the host to the virtual cluster or only the ones where pods are assigned to.
+        # All determines whether all nodes should get synced by vCluster from the control plane cluster to the cluster or only the ones where pods are assigned to.
         all: false
         labels: {}
-    # Secrets defines if secrets in the host should get synced to the virtual cluster.
+    # Secrets configures whether secrets in the control plane cluster should get synced to the cluster.
     secrets:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-      # Mappings for Namespace and Object
+      # Mappings defines mappings for Namespace and Object.
       mappings:
-        # ByName is a map of control-plane-object-namespace/control-plane-object-name: tenant-object-namespace/tenant-object-name.
+        # ByName defines a map of control-plane-object-namespace/control-plane-object-name: cluster-object-namespace/cluster-object-name.
         # There are several wildcards supported:
-        # 1. To match all objects in a control plane namespace and sync them to a different namespace in the tenant cluster:
+        # 1. To match all objects in a control plane namespace and sync them to a different namespace in the cluster:
         # byName:
         #   "foo/*": "foo-in-virtual/*"
         # 2. To match a specific object in the control plane namespace and sync it to the same namespace with the same name:
@@ -286,69 +293,69 @@ sync:
         # 3. To match a specific object in the control plane namespace and sync it to the same namespace with a different name:
         # byName:
         #   "foo/my-object": "foo/my-virtual-object"
-        # 4. To match all objects in the vCluster namespace and sync them to a different namespace in the tenant cluster:
+        # 4. To match all objects in the vCluster namespace and sync them to a different namespace in the cluster:
         # byName:
         #   "": "my-virtual-namespace/*"
-        # 5. To match specific objects in the vCluster namespace and sync them to a different namespace in the tenant cluster:
+        # 5. To match specific objects in the vCluster namespace and sync them to a different namespace in the cluster:
         # byName:
         #   "/my-object": "my-virtual-namespace/my-object"
         byName: {}
-    # VolumeSnapshotClasses defines if volume snapshot classes created within the virtual cluster should get synced to the host cluster.
+    # VolumeSnapshotClasses configures whether volume snapshot classes get synced from the control plane cluster to the cluster.
     volumeSnapshotClasses:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
-    # DeviceClasses defines if device classes in the host should get synced to the virtual cluster
+    # DeviceClasses configures whether device classes in the control plane cluster should get synced to the cluster.
     deviceClasses:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: false
 
-# Configure vCluster's control plane components and deployment.
+# ControlPlane configures the cluster's control plane components and their deployment.
 controlPlane:
-  # Distro holds virtual cluster related distro options. A distro cannot be changed after vCluster is deployed.
+  # Distro configures cluster related distro options. A distro cannot be changed after the cluster is created.
   distro:
-    # K8S holds K8s relevant configuration.
+    # K8S configures K8s relevant settings.
     k8s:
-      # Enabled specifies if the K8s distro should be enabled. Only one distro can be enabled at the same time.
+      # Enabled enables the K8s distro. Only one distro can be enabled at the same time.
       enabled: false
-      # Version is the Kubernetes version to use.
+      # Version sets the Kubernetes version to use.
       version: ""
-      # ImagePullPolicy is the pull policy for the distro image
+      # ImagePullPolicy sets the pull policy for the distro image.
       imagePullPolicy: ""
-      # Image is the distro image
+      # Image sets the distro image.
       image:
-        # Registry is the registry of the container image, e.g. my-registry.com or ghcr.io. This setting can be globally
+        # Registry sets the registry of the container image, e.g. my-registry.com or ghcr.io. This setting can be globally
         # overridden via the controlPlane.advanced.defaultImageRegistry option. Empty means docker hub.
         registry: ghcr.io
-        # Repository is the repository of the container image, e.g. my-repo/my-image
+        # Repository sets the repository of the container image, e.g. my-repo/my-image.
         repository: "loft-sh/kubernetes"
-        # Tag is the tag of the container image, and is the default version.
+        # Tag sets the tag of the container image, which is the default version.
         tag: "v1.36.6"
-      # APIServer holds configuration specific to starting the api server.
+      # APIServer configures the api server, including whether it is enabled and how it starts.
       apiServer:
         enabled: true
-        # Command is the command to start the distro binary. This will override the existing command.
+        # Command sets the command to start the distro binary. This will override the existing command.
         command: []
-        # ExtraArgs are additional arguments to pass to the distro binary.
+        # ExtraArgs sets additional arguments to pass to the distro binary.
         extraArgs: []
-      # ControllerManager holds configuration specific to starting the controller manager.
+      # ControllerManager configures the controller manager, including whether it is enabled and how it starts.
       controllerManager:
         enabled: true
-        # Command is the command to start the distro binary. This will override the existing command.
+        # Command sets the command to start the distro binary. This will override the existing command.
         command: []
-        # ExtraArgs are additional arguments to pass to the distro binary.
+        # ExtraArgs sets additional arguments to pass to the distro binary.
         extraArgs: []
-      # Scheduler holds configuration specific to starting the scheduler.
+      # Scheduler configures the scheduler, including whether it is enabled and how it starts.
       scheduler:
         enabled: false
-        # Command is the command to start the distro binary. This will override the existing command.
+        # Command sets the command to start the distro binary. This will override the existing command.
         command: []
-        # ExtraArgs are additional arguments to pass to the distro binary.
+        # ExtraArgs sets additional arguments to pass to the distro binary.
         extraArgs: []
-      # Env are extra environment variables to use for the main container and NOT the init container.
+      # Env sets extra environment variables to use for the main container and NOT the init container.
       env: []
-      # Security options can be used for the distro init container
+      # SecurityContext sets security options for the distro init container.
       securityContext: {}
-      # Resources for the distro init container
+      # Resources sets resources for the distro init container.
       resources:
         limits:
           cpu: 100m
@@ -357,99 +364,99 @@ controlPlane:
           cpu: 40m
           memory: 64Mi
   
-  # BackingStore defines which backing store to use for virtual cluster. If not defined will use embedded database as a default backing store.
+  # BackingStore defines which backing store to use for cluster. If not defined will use embedded database as a default backing store.
   backingStore:
-    # Database defines that a database backend should be used as the backend for the virtual cluster. This uses a project called kine under the hood which is a shim for bridging Kubernetes and relational databases.
+    # Database configures a database backend as the backend for the cluster. This uses a project called kine under the hood which is a shim for bridging Kubernetes and relational databases.
     database:
-      # Embedded defines that an embedded database (sqlite) should be used as the backend for the virtual cluster
+      # Embedded configures an embedded database (sqlite) as the backend for the cluster.
       embedded:
-        # Enabled defines if the database should be used.
+        # Enabled enables the database.
         enabled: false
-        # ExtraArgs are additional arguments to pass to Kine.
+        # ExtraArgs sets additional arguments to pass to Kine.
         extraArgs: []
-      # External defines that an external database should be used as the backend for the virtual cluster
+      # External configures an external database as the backend for the cluster.
       external:
-        # Enabled defines if the database should be used.
+        # Enabled enables the database.
         enabled: false
-        # DataSource is the kine dataSource to use for the database. This depends on the database format.
+        # DataSource sets the kine dataSource to use for the database. This depends on the database format.
         # This is optional for the external database. Examples:
         # * mysql: mysql://username:password@tcp(hostname:3306)/vcluster
         # * postgres: postgres://username:password@hostname:5432/vcluster
         dataSource: ""
         # Connector specifies a secret located in a connected vCluster Platform that contains database server connection information
-        # to be used by Platform to create a database and database user for the vCluster.
+        # to be used by Platform to create a database and database user for the cluster.
         # and non-privileged user. A kine endpoint should be created using the database and user on Platform registration.
         # This is optional.
         connector: ""
-        # IdentityProvider is the kine identity provider to use when generating temporary authentication tokens for enhanced security.
+        # IdentityProvider sets the kine identity provider to use when generating temporary authentication tokens for enhanced security.
         # This is optional for the external database. Examples:
         # * aws: RDS IAM Authentication
         identityProvider: ""
-        # CertFile is the cert file to use for the database. This is optional.
+        # CertFile sets the cert file to use for the database. This is optional.
         certFile: ""
-        # KeyFile is the key file to use for the database. This is optional.
+        # KeyFile sets the key file to use for the database. This is optional.
         keyFile: ""
-        # CaFile is the ca file to use for the database. This is optional.
+        # CaFile sets the ca file to use for the database. This is optional.
         caFile: ""
-        # ExtraArgs are additional arguments to pass to Kine.
+        # ExtraArgs sets additional arguments to pass to Kine.
         extraArgs: []
-    # Etcd defines that etcd should be used as the backend for the virtual cluster
+    # Etcd configures etcd as the backend for the cluster.
     etcd:
-      # Embedded defines to use embedded etcd as a storage backend for the virtual cluster
+      # Embedded configures embedded etcd as a storage backend for the cluster.
       embedded:
-        # Enabled defines if the embedded etcd should be used.
+        # Enabled enables the embedded etcd.
         enabled: false
-        # MigrateFromDeployedEtcd signals that vCluster should migrate from the deployed external etcd to embedded etcd.
+        # MigrateFromDeployedEtcd determines whether vCluster should migrate from the deployed external etcd to embedded etcd.
         migrateFromDeployedEtcd: false
         # DefragTimeout defines how long the etcd defragmentation on startup may take, e.g. "5m".
         # vCluster fails to start if exceeded. Set to "0s" to skip defragmentation entirely.
         defragTimeout: 5m
-        # ExtraArgs are additional arguments to pass to the embedded etcd.
+        # ExtraArgs sets additional arguments to pass to the embedded etcd.
         extraArgs: []
-      # External defines to use a self-hosted external etcd that is not deployed by the helm chart
+      # External configures a self-hosted external etcd that is not deployed by the helm chart.
       external:
-        # Enabled defines if the external etcd should be used.
+        # Enabled enables the external etcd.
         enabled: false
-        # Endpoint holds the endpoint of the external etcd server, e.g. my-example-service:2379
+        # Endpoint sets the endpoint of the external etcd server, e.g. my-example-service:2379.
         endpoint: ""
-        # TLS defines the tls configuration for the external etcd server
+        # TLS defines the tls configuration for the external etcd server.
         tls:
-          # CaFile is the path to the ca file
+          # CaFile sets the path to the ca file.
           caFile: ""
-          # CertFile is the path to the cert file
+          # CertFile sets the path to the cert file.
           certFile: ""
-          # KeyFile is the path to the key file
+          # KeyFile sets the path to the key file.
           keyFile: ""
-      # Deploy defines to use an external etcd that is deployed by the helm chart
+      # Deploy configures an external etcd that is deployed by the helm chart.
       deploy:
-        # Enabled defines that an external etcd should be deployed.
+        # Enabled enables deployment of an external etcd.
         enabled: false
-        # StatefulSet holds options for the external etcd statefulSet.
+        # StatefulSet configures options for the external etcd statefulSet.
         statefulSet:
-          # Enabled defines if the statefulSet should be deployed
+          # Enabled enables deployment of the statefulSet.
           enabled: true
-          # EnableServiceLinks for the StatefulSet pod
+          # EnableServiceLinks enables service links for the StatefulSet pod.
           enableServiceLinks: true
           annotations: {}
           labels: {}
-          # Image is the image to use for the external etcd statefulSet
+          # Image sets the image to use for the external etcd statefulSet.
           image:
-            # Registry is the registry of the container image, e.g. my-registry.com or ghcr.io. This setting can be globally
+            # Registry sets the registry of the container image, e.g. my-registry.com or ghcr.io. This setting can be globally
             # overridden via the controlPlane.advanced.defaultImageRegistry option. Empty means docker hub.
             registry: "registry.k8s.io"
-            # Repository is the repository of the container image, e.g. my-repo/my-image
+            # Repository sets the repository of the container image, e.g. my-repo/my-image.
             repository: "etcd"
-            # Tag is the tag of the container image, and is the default version.
+            # Tag sets the tag of the container image, which is the default version.
             tag: "3.6.16-0"
-          # ImagePullPolicy is the pull policy for the external etcd image
+          # ImagePullPolicy sets the pull policy for the external etcd image.
           imagePullPolicy: ""
-          # ExtraArgs are appended to the etcd command.
+          # ExtraArgs sets extra arguments that are appended to the etcd command.
           extraArgs: []
-          # Env are extra environment variables
+          # Env sets extra environment variables.
           env: []
-          # Resources the etcd can consume
+          # Resources sets the resources the etcd can consume.
           resources:
-            # Requests are minimal resources that will be consumed by the container
+            # Requests sets minimal resources that will be consumed by the container.
             requests:
               cpu: 20m
               memory: 150Mi
@@ -457,76 +464,76 @@ controlPlane:
           pods:
             annotations: {}
             labels: {}
-          # HighAvailability are high availability options
+          # HighAvailability configures high availability options.
           highAvailability:
-            # Replicas are the amount of pods to use.
+            # Replicas sets the amount of pods to use.
             replicas: 1
-          # Scheduling options for the etcd pods.
+          # Scheduling configures scheduling options for the etcd pods.
           scheduling:
-            # PodManagementPolicy is the statefulSet pod management policy.
+            # PodManagementPolicy sets the statefulSet pod management policy.
             podManagementPolicy: Parallel
-            # NodeSelector is the node selector to apply to the pod.
+            # NodeSelector sets the node selector to apply to the pod.
             nodeSelector: {}
-            # Affinity is the affinity to apply to the pod.
+            # Affinity sets the affinity to apply to the pod.
             affinity: {}
-            # Tolerations are the tolerations to apply to the pod.
+            # Tolerations sets the tolerations to apply to the pod.
             tolerations: []
-            # TopologySpreadConstraints are the topology spread constraints for the pod.
+            # TopologySpreadConstraints sets the topology spread constraints for the pod.
             topologySpreadConstraints: []
-            # PriorityClassName is the priority class name for the the pod.
+            # PriorityClassName sets the priority class name for the pod.
             priorityClassName: ""
-          # Security options for the etcd pods.
+          # Security configures security options for the etcd pods.
           security:
             # PodSecurityContext specifies security context options on the pod level.
             podSecurityContext: {}
             # ContainerSecurityContext specifies security context options on the container level.
             containerSecurityContext: {}
-          # Persistence options for the etcd pods.
+          # Persistence configures persistence options for the etcd pods.
           persistence:
-            # VolumeClaim can be used to configure the persistent volume claim.
+            # VolumeClaim configures the persistent volume claim.
             volumeClaim:
               # Enabled enables deploying a persistent volume claim.
               enabled: true
-              # RetentionPolicy is the persistent volume claim retention policy.
+              # RetentionPolicy sets the persistent volume claim retention policy.
               retentionPolicy: Retain
-              # Size is the persistent volume claim storage size.
+              # Size sets the persistent volume claim storage size.
               size: 5Gi
-              # StorageClass is the persistent volume claim storage class.
+              # StorageClass sets the persistent volume claim storage class.
               storageClass: ""
-              # AccessModes are the persistent volume claim access modes.
+              # AccessModes sets the persistent volume claim access modes.
               accessModes: ["ReadWriteOnce"]
-            # VolumeClaimTemplates defines the volumeClaimTemplates for the statefulSet
+            # VolumeClaimTemplates defines the volumeClaimTemplates for the statefulSet.
             volumeClaimTemplates: []
-            # AddVolumes defines extra volumes for the pod
+            # AddVolumes defines extra volumes for the pod.
             addVolumes: []
-            # AddVolumeMounts defines extra volume mounts for the container
+            # AddVolumeMounts defines extra volume mounts for the container.
             addVolumeMounts: []
-        # Service holds options for the external etcd service.
+        # Service configures options for the external etcd service.
         service:
           enabled: true
           annotations: {}
-        # HeadlessService holds options for the external etcd headless service.
+        # HeadlessService configures options for the external etcd headless service.
         headlessService:
           annotations: {}
   
-  # Proxy defines options for the virtual cluster control plane proxy that is used to do authentication and intercept requests.
+  # Proxy defines options for the cluster control plane proxy that is used to do authentication and intercept requests.
   proxy:
-    # BindAddress under which vCluster will expose the proxy.
+    # BindAddress sets the bind address under which vCluster will expose the proxy.
     bindAddress: "0.0.0.0"
-    # Port under which vCluster will expose the proxy. Changing port is currently not supported.
+    # Port sets the port under which vCluster will expose the proxy. Changing port is currently not supported.
     port: 8443
-    # ExtraSANs are extra hostnames to sign the vCluster proxy certificate for.
+    # ExtraSANs sets extra hostnames to sign the vCluster proxy certificate for.
     extraSANs: []
   
-  # CoreDNS defines everything related to the coredns that is deployed and used within the vCluster.
+  # CoreDNS defines everything related to the coredns that is deployed and used within the cluster.
   coredns:
-    # Enabled defines if coredns is enabled
+    # Enabled enables coredns.
     enabled: true
-    # Embedded defines if vCluster will start the embedded coredns service within the control-plane and not as a separate deployment. This is a PRO feature.
+    # Embedded determines whether vCluster will start the embedded coredns service within the control-plane and not as a separate deployment. This is a PRO feature.
     embedded: false
-    # OverwriteManifests can be used to overwrite the coredns manifests used to deploy coredns
+    # OverwriteManifests overwrites the coredns manifests used to deploy coredns.
     overwriteManifests: ""
-    # OverwriteConfig can be used to overwrite the coredns config
+    # OverwriteConfig overwrites the coredns config.
     overwriteConfig: ""
     # PriorityClassName specifies the priority class name for the CoreDNS pods.
     priorityClassName: ""
@@ -536,54 +543,54 @@ controlPlane:
       podSecurityContext: {}
       # ContainerSecurityContext specifies security context options on the container level.
       containerSecurityContext: {}
-    # Service holds extra options for the coredns service deployed within the virtual cluster
+    # Service configures extra options for the coredns service deployed within the cluster.
     service:
       annotations: {}
       labels: {}
-      # Spec holds extra options for the coredns service
+      # Spec configures extra options for the coredns service.
       spec:
         type: ClusterIP
-    # Deployment holds extra options for the coredns deployment deployed within the virtual cluster
+    # Deployment configures extra options for the coredns deployment deployed within the cluster.
     deployment:
       annotations: {}
       labels: {}
-      # Image is the coredns image to use
+      # Image sets the coredns image to use.
       image: ""
-      # Replicas is the amount of coredns pods to run. While autoscaling is enabled, it is only used with mode External, as the amount coredns is created with.
+      # Replicas sets the amount of coredns pods to run. While autoscaling is enabled, it is only used with mode External, as the amount coredns is created with.
       replicas: 1
       # Autoscaling lets an autoscaler set the amount of coredns pods instead of replicas.
       autoscaling:
-        # Enabled defines if an autoscaler sets the amount of coredns pods instead of replicas. Mode selects the autoscaler.
+        # Enabled determines whether an autoscaler sets the amount of coredns pods instead of replicas. Mode selects the autoscaler.
         enabled: false
-        # Mode is the autoscaler that sets the amount of coredns pods. With Nodes, vCluster scales coredns with the number of nodes in the cluster and corrects an amount that something else has set. With External, vCluster creates coredns with replicas and then keeps the amount that is set on the coredns deployment, so that a HorizontalPodAutoscaler or another autoscaler can scale it. Defaults to Nodes.
+        # Mode selects the autoscaler that sets the amount of coredns pods. With Nodes, vCluster scales coredns with the number of nodes in the cluster and corrects an amount that something else has set. With External, vCluster creates coredns with replicas and then keeps the amount that is set on the coredns deployment, so that a HorizontalPodAutoscaler or another autoscaler can scale it. Defaults to Nodes.
         mode: Nodes
-        # NodesPerReplica is the number of nodes that one coredns pod serves. vCluster runs one coredns pod for every nodesPerReplica nodes, rounded up. A lower value runs more coredns pods. On shared nodes, unless sync.fromHost.nodes selects all nodes, the cluster only lists the nodes that run its pods, coredns pods included, so with a value of 1 every new coredns pod can add a node and the amount of coredns pods can keep growing up to maxReplicas. Only used with mode Nodes.
+        # NodesPerReplica sets the number of nodes that one coredns pod serves. vCluster runs one coredns pod for every nodesPerReplica nodes, rounded up. A lower value runs more coredns pods. On shared nodes, unless sync.fromHost.nodes selects all nodes, the cluster only lists the nodes that run its pods, coredns pods included, so with a value of 1 every new coredns pod can add a node and the amount of coredns pods can keep growing up to maxReplicas. Only used with mode Nodes.
         nodesPerReplica: 16
-        # MinReplicas is the lowest amount of coredns pods to run. A cluster with fewer than two nodes runs a single coredns pod regardless. Only used with mode Nodes.
+        # MinReplicas sets the lowest amount of coredns pods to run. A cluster with fewer than two nodes runs a single coredns pod regardless. Only used with mode Nodes.
         minReplicas: 2
-        # MaxReplicas is the highest amount of coredns pods to run. Only used with mode Nodes.
+        # MaxReplicas sets the highest amount of coredns pods to run. Only used with mode Nodes.
         maxReplicas: 100
-      # Pods is additional metadata for the coredns pods.
+      # Pods sets additional metadata for the coredns pods.
       pods:
         labels: {}
         annotations: {}
-      # NodeSelector is the node selector to use for coredns.
+      # NodeSelector sets the node selector to use for coredns.
       nodeSelector: {}
-      # Affinity is the affinity to apply to the pod.
+      # Affinity sets the affinity to apply to the pod.
       affinity: {}
-      # Tolerations are the tolerations to apply to the pod.
+      # Tolerations sets the tolerations to apply to the pod.
       tolerations: []
-      # Resources are the desired resources for coredns.
+      # Resources sets the desired resources for coredns.
       resources:
-        # Limits are resource limits for the container
+        # Limits sets resource limits for the container.
         limits:
           cpu: 1000m
           memory: 170Mi
-        # Requests are minimal resources that will be consumed by the container
+        # Requests sets minimal resources that will be consumed by the container.
         requests:
           cpu: 20m
           memory: 64Mi
-      # TopologySpreadConstraints are the topology spread constraints for the CoreDNS pod.
+      # TopologySpreadConstraints sets the topology spread constraints for the CoreDNS pod.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -592,115 +599,115 @@ controlPlane:
             matchLabels:
               k8s-app: vcluster-kube-dns
   
-  # Service defines options for vCluster service deployed by Helm.
+  # Service defines options for the control plane service deployed by Helm.
   service:
-    # Enabled defines if the control plane service should be enabled
+    # Enabled enables the control plane service.
     enabled: true
     labels: {}
     annotations: {}
-    # KubeletNodePort is the node port where the fake kubelet is exposed. Defaults to 0.
+    # KubeletNodePort sets the node port where the fake kubelet is exposed. Defaults to 0.
     kubeletNodePort: 0
-    # HTTPSNodePort is the node port where https is exposed. Defaults to 0.
+    # HTTPSNodePort sets the node port where https is exposed. Defaults to 0.
     httpsNodePort: 0
-    # Spec allows you to configure extra service options.
+    # Spec configures extra service options.
     spec:
       type: ClusterIP
   
-  # Ingress defines options for vCluster ingress deployed by Helm.
+  # Ingress defines options for the control plane ingress deployed by Helm.
   ingress:
-    # Enabled defines if the control plane ingress should be enabled
+    # Enabled enables the control plane ingress.
     enabled: false
-    # Host is the host where vCluster will be reachable
+    # Host sets the hostname where the cluster will be reachable.
     host: "my-host.com"
-    # PathType is the path type of the ingress
+    # PathType sets the path type of the ingress.
     pathType: ImplementationSpecific
     labels: {}
     annotations:
       nginx.ingress.kubernetes.io/backend-protocol: HTTPS # ingress-nginx has been deprecated
       nginx.ingress.kubernetes.io/ssl-passthrough: "true" # ingress-nginx has been deprecated
       nginx.ingress.kubernetes.io/ssl-redirect: "true" # ingress-nginx has been deprecated
-    # Spec allows you to configure extra ingress options.
+    # Spec configures extra ingress options.
     spec:
       tls: []
   
-  # TLSRoute defines options for vCluster TLS route deployed by Helm.
+  # TLSRoute defines options for the control plane TLS route deployed by Helm.
   tlsRoute:
-    # Enabled defines if the control plane should be exposed via a gateway api tls route. Make sure to enable tls passthrough in the gateway via tls.mode to "Passthrough"
+    # Enabled enables exposing the control plane via a gateway api tls route. Make sure to enable tls passthrough in the gateway via tls.mode to "Passthrough".
     enabled: false
-    # APIVersion is the version of the gateway api tls route.
+    # APIVersion sets the version of the gateway api tls route.
     apiVersion: gateway.networking.k8s.io/v1
-    # Host is the host where vCluster will be reachable
+    # Host sets the hostname where the cluster will be reachable.
     host: "my-host.com"
-    # ParentRefs are the parent references for the TLS route
+    # ParentRefs sets the parent references for the TLS route.
     parentRefs: []
-    # Spec allows you to configure extra tls route options.
+    # Spec configures extra tls route options.
     spec: {}
     labels: {}
     annotations: {}
   
-  # Standalone holds configuration for standalone mode. Standalone mode is set automatically when no container is detected and
+  # Standalone configures standalone mode. Standalone mode is set automatically when no container is detected and
   # also implies privateNodes.enabled.
   standalone:
     # DataDir defines the data directory for the standalone mode.
     dataDir: "/var/lib/vcluster"
-    # JoinNode holds configuration for the standalone control plane node.
+    # JoinNode configures the standalone control plane node.
     joinNode:
-      # Enabled defines if the standalone node should be joined into the cluster. If false, only the control plane binaries will be executed and no node will show up in the actual cluster.
+      # Enabled determines whether the standalone node should be joined into the cluster. If false, only the control plane binaries will be executed and no node will show up in the actual cluster.
       enabled: true
-      # Containerd holds configuration for the containerd join process.
+      # Containerd configures the containerd join process.
       containerd:
-        # Enabled defines if containerd should be installed and configured by vCluster.
+        # Enabled determines whether containerd should be installed and configured by vCluster.
         enabled: true
   
-  # StatefulSet defines options for vCluster statefulSet deployed by Helm.
+  # StatefulSet defines options for the control plane StatefulSet deployed by Helm.
   statefulSet:
     labels: {}
     annotations: {}
-    # ImagePullPolicy is the policy how to pull the image.
+    # ImagePullPolicy sets the policy for how to pull the image.
     imagePullPolicy: ""
-    # Image is the image for the controlPlane statefulSet container
-    # It defaults to the vCluster pro repository that includes the optional pro modules that are turned off by default.
+    # Image sets the image for the controlPlane statefulSet container.
+    # It defaults to the loft-sh/vcluster-pro image, which includes optional commercial modules that are turned off by default.
     # If you still want to use the pure OSS build, set the repository to 'loft-sh/vcluster-oss'.
     image:
-      # Registry is the registry of the container image, e.g. my-registry.com or ghcr.io. This setting can be globally
+      # Registry sets the registry of the container image, e.g. my-registry.com or ghcr.io. This setting can be globally
       # overridden via the controlPlane.advanced.defaultImageRegistry option. Empty means docker hub.
       registry: "ghcr.io"
-      # Repository is the repository of the container image, e.g. my-repo/my-image
+      # Repository sets the repository of the container image, e.g. my-repo/my-image.
       repository: "loft-sh/vcluster-pro"
-      # Tag is the tag of the container image, and is the default version.
+      # Tag sets the tag of the container image, which is the default version.
       tag: ""
     # WorkingDir specifies in what folder the main process should get started.
     workingDir: ""
-    # Command allows you to override the main command.
+    # Command overrides the main command.
     command: []
-    # Args allows you to override the main arguments.
+    # Args overrides the main arguments.
     args: []
-    # Env are additional environment variables for the statefulSet container.
+    # Env sets additional environment variables for the statefulSet container.
     env: []
-    # Resources are the resource requests and limits for the statefulSet container.
+    # Resources sets the resource requests and limits for the statefulSet container.
     resources:
-      # Limits are resource limits for the container
+      # Limits sets resource limits for the container.
       limits:
         ephemeral-storage: 10Gi
         memory: 4Gi
-      # Requests are minimal resources that will be consumed by the container
+      # Requests sets minimal resources that will be consumed by the container.
       requests:
         ephemeral-storage: 1Gi
         cpu: 200m
         memory: 256Mi
-    # Additional labels or annotations for the statefulSet pods.
+    # Pods sets additional labels or annotations for the statefulSet pods.
     pods:
       labels: {}
       annotations: {}
-    # HighAvailability holds options related to high availability.
+    # HighAvailability configures options related to high availability.
     highAvailability:
-      # Replicas is the amount of replicas to use for the statefulSet.
+      # Replicas sets the amount of replicas to use for the statefulSet.
       replicas: 1
-      # LeaseDuration is the time to lease for the leader.
+      # LeaseDuration sets the time to lease for the leader.
       leaseDuration: 60
-      # RenewDeadline is the deadline to renew a lease for the leader.
+      # RenewDeadline sets the deadline to renew a lease for the leader.
       renewDeadline: 40
-      # RetryPeriod is the time until a replica will retry to get a lease.
+      # RetryPeriod sets the time until a replica will retry to get a lease.
       retryPeriod: 15
     # Security defines pod or container security context.
     security:
@@ -713,26 +720,26 @@ controlPlane:
         runAsGroup: 0
     # Persistence defines options around persistence for the statefulSet.
     persistence:
-      # VolumeClaim can be used to configure the persistent volume claim.
+      # VolumeClaim configures the persistent volume claim.
       volumeClaim:
         # Enabled enables deploying a persistent volume claim. If auto, vCluster will automatically determine
         # based on the chosen distro and other options if this is required.
         enabled: auto
-        # RetentionPolicy is the persistent volume claim retention policy.
+        # RetentionPolicy sets the persistent volume claim retention policy.
         retentionPolicy: Retain
-        # Size is the persistent volume claim storage size.
+        # Size sets the persistent volume claim storage size.
         size: 5Gi
-        # StorageClass is the persistent volume claim storage class.
+        # StorageClass sets the persistent volume claim storage class.
         storageClass: ""
-        # AccessModes are the persistent volume claim access modes.
+        # AccessModes sets the persistent volume claim access modes.
         accessModes: ["ReadWriteOnce"]
-      # VolumeClaimTemplates defines the volumeClaimTemplates for the statefulSet
+      # VolumeClaimTemplates defines the volumeClaimTemplates for the statefulSet.
       volumeClaimTemplates: []
-      # AddVolumeMounts defines extra volume mounts for the container
+      # AddVolumeMounts defines extra volume mounts for the container.
       addVolumeMounts: []
-      # AddVolumes defines extra volumes for the pod
+      # AddVolumes defines extra volumes for the pod.
       addVolumes: []
-      # Allows you to override the dataVolume. Only works correctly if volumeClaim.enabled=false.
+      # DataVolume overrides the dataVolume. Only works correctly if volumeClaim.enabled=false.
       dataVolume: []
       # BinariesVolume defines a binaries volume that is used to retrieve
       # distro specific executables to be run by the syncer controller.
@@ -740,84 +747,85 @@ controlPlane:
       binariesVolume:
         - name: binaries
           emptyDir: {}
-    # EnableServiceLinks for the StatefulSet pod
+    # EnableServiceLinks enables service links for the StatefulSet pod.
     enableServiceLinks: true
-    # Scheduling holds options related to scheduling.
+    # Scheduling configures options related to scheduling.
     scheduling:
-      # PodManagementPolicy is the statefulSet pod management policy.
+      # PodManagementPolicy sets the statefulSet pod management policy.
       podManagementPolicy: Parallel
-      # TopologySpreadConstraints are the topology spread constraints for the pod.
+      # TopologySpreadConstraints sets the topology spread constraints for the pod.
       topologySpreadConstraints: []
-      # PriorityClassName is the priority class name for the the pod.
+      # PriorityClassName sets the priority class name for the pod.
       priorityClassName: ""
-      # NodeSelector is the node selector to apply to the pod.
+      # NodeSelector sets the node selector to apply to the pod.
       nodeSelector: {}
-      # Affinity is the affinity to apply to the pod.
+      # Affinity sets the affinity to apply to the pod.
       affinity: {}
-      # Tolerations are the tolerations to apply to the pod.
+      # Tolerations sets the tolerations to apply to the pod.
       tolerations: []
     # Probes enables or disables the main container probes.
     probes:
-      # LivenessProbe specifies if the liveness probe for the container should be enabled
+      # LivenessProbe configures whether the liveness probe for the container should be enabled.
       livenessProbe:
-        # Enabled defines if this option should be enabled.
+        # Enabled enables this option.
         enabled: true
-        # Number of consecutive failures for the probe to be considered failed
+        # FailureThreshold sets the number of consecutive failures for the probe to be considered failed.
         failureThreshold: 60
-        # Time (in seconds) to wait before starting the liveness probe
+        # InitialDelaySeconds sets the time (in seconds) to wait before starting the liveness probe.
         initialDelaySeconds: 60
-        # Maximum duration (in seconds) that the probe will wait for a response.
+        # TimeoutSeconds sets the maximum duration (in seconds) that the probe will wait for a response.
         timeoutSeconds: 3
-        # Frequency (in seconds) to perform the probe
+        # PeriodSeconds sets the frequency (in seconds) to perform the probe.
         periodSeconds: 2
-      # ReadinessProbe specifies if the readiness probe for the container should be enabled
+      # ReadinessProbe configures whether the readiness probe for the container should be enabled.
       readinessProbe:
-        # Enabled defines if this option should be enabled.
+        # Enabled enables this option.
         enabled: true
-        # Number of consecutive failures for the probe to be considered failed
+        # FailureThreshold sets the number of consecutive failures for the probe to be considered failed.
         failureThreshold: 60
-        # Maximum duration (in seconds) that the probe will wait for a response.
+        # TimeoutSeconds sets the maximum duration (in seconds) that the probe will wait for a response.
         timeoutSeconds: 3
-        # Frequency (in seconds) to perform the probe
+        # PeriodSeconds sets the frequency (in seconds) to perform the probe.
         periodSeconds: 2
-      # StartupProbe specifies if the startup probe for the container should be enabled
+      # StartupProbe configures whether the startup probe for the container should be enabled.
       startupProbe:
-        # Enabled defines if this option should be enabled.
+        # Enabled enables this option.
         enabled: true
-        # Number of consecutive failures allowed before failing the pod
+        # FailureThreshold sets the number of consecutive failures allowed before failing the pod.
         failureThreshold: 300
-        # Maximum duration (in seconds) that the probe will wait for a response.
+        # TimeoutSeconds sets the maximum duration (in seconds) that the probe will wait for a response.
         timeoutSeconds: 3
-        # Frequency (in seconds) to perform the probe
+        # PeriodSeconds sets the frequency (in seconds) to perform the probe.
         periodSeconds: 6
-    # InitContainers are additional init containers for the statefulSet.
+    # InitContainers sets additional init containers for the statefulSet.
     initContainers: []
-    # SidecarContainers are additional sidecar containers for the statefulSet.
+    # SidecarContainers sets additional sidecar containers for the statefulSet.
     sidecarContainers: []
-    # HostAliases allows you to add custom entries to the /etc/hosts file of each Pod created.
+    # HostAliases adds custom entries to the /etc/hosts file of each Pod created.
     hostAliases: []
   
-  # ServiceMonitor can be used to automatically create a service monitor for vCluster deployment itself.
+  # ServiceMonitor configures automatic creation of a Prometheus ServiceMonitor that scrapes the cluster's control plane metrics (API server, controller manager, syncer, and the scheduler, etcd or kine when enabled).
   serviceMonitor:
     # Enabled configures if vCluster should create the service monitor at runtime after publishing a scoped metrics token.
     enabled: false
     labels: {}
     annotations: {}
-    # Interval is the scrape interval used for every endpoint in the service monitor, e.g. "60s". Defaults to "30s".
+    # Interval sets the scrape interval used for every endpoint in the service monitor, e.g. "60s". Defaults to "30s".
     interval: 30s
   
-  # Advanced holds additional configuration for the vCluster control plane.
+  # Advanced configures additional settings for the cluster's control plane.
   advanced:
-    # DefaultImageRegistry will be used as a prefix for all internal images deployed by vCluster or Helm. This makes it easy to
+    # DefaultImageRegistry sets a prefix used for all internal images deployed by vCluster or Helm. This makes it easy to
     # upload all required vCluster images to a single private repository and set this value. Workload images are not affected by this.
     defaultImageRegistry: ""
-    # VirtualScheduler defines if a scheduler should be used within the virtual cluster or the scheduling decision for workloads will be made by the host cluster.
+    # VirtualScheduler configures whether a scheduler should be used within the cluster or the scheduling decision for workloads will be made by the control plane cluster.
+
     # Deprecated: Use ControlPlane.Distro.K8S.Scheduler instead.
     virtualScheduler:
       enabled: false
-    # ServiceAccount specifies options for the vCluster control plane service account.
+    # ServiceAccount configures the service account of the cluster's control plane.
     serviceAccount:
-      # Enabled specifies if the service account should get deployed.
+      # Enabled enables deploying the service account.
       enabled: true
       # Name specifies what name to use for the service account.
       name: ""
@@ -825,406 +833,418 @@ controlPlane:
       imagePullSecrets: []
       labels: {}
       annotations: {}
-    # WorkloadServiceAccount specifies options for the service account that will be used for the workloads that run within the virtual cluster.
+    # WorkloadServiceAccount configures the service account that will be used for the workloads that run within the cluster.
     workloadServiceAccount:
-      # Enabled specifies if the service account for the workloads should get deployed.
+      # Enabled enables deploying the service account for the workloads.
       enabled: true
-      # Name specifies what name to use for the service account for the virtual cluster workloads.
+      # Name specifies what name to use for the service account for the cluster workloads.
       name: ""
       # ImagePullSecrets defines extra image pull secrets for the workload service account.
       imagePullSecrets: []
       annotations: {}
       labels: {}
-    # HeadlessService specifies options for the headless service used for the vCluster StatefulSet.
+    # HeadlessService configures the headless service used for the control plane StatefulSet.
     headlessService:
       labels: {}
       annotations: {}
-    # Konnectivity holds dedicated konnectivity configuration. This is only available when privateNodes.enabled is true.
+    # Konnectivity configures dedicated konnectivity. This is only available when privateNodes.enabled is true.
     konnectivity:
-      # Server holds configuration for the konnectivity server.
+      # Server configures the konnectivity server.
       server:
-        # Enabled defines if the konnectivity server should be enabled.
+        # Enabled enables the konnectivity server.
         enabled: true
-        # ExtraArgs are additional arguments to pass to the konnectivity server.
+        # ExtraArgs sets additional arguments to pass to the konnectivity server.
         extraArgs: []
-      # Agent holds configuration for the konnectivity agent.
+      # Agent configures the konnectivity agent.
       agent:
-        # Enabled defines if the konnectivity agent should be enabled.
+        # Enabled enables the konnectivity agent.
         enabled: true
-        # Replicas is the number of replicas for the konnectivity agent.
+        # Replicas sets the number of replicas for the konnectivity agent.
         replicas: 1
-        # Image is the image for the konnectivity agent.
+        # Image sets the image for the konnectivity agent.
         image: ""
-        # ImagePullPolicy is the policy how to pull the image.
+        # ImagePullPolicy sets the policy for how to pull the image.
         imagePullPolicy: ""
-        # NodeSelector is the node selector for the konnectivity agent.
+        # NodeSelector sets the node selector for the konnectivity agent.
         nodeSelector: {}
-        # Tolerations is the tolerations for the konnectivity agent.
+        # Tolerations sets the tolerations for the konnectivity agent.
         tolerations: []
-        # ExtraEnv is the extra environment variables for the konnectivity agent.
+        # ExtraEnv sets the extra environment variables for the konnectivity agent.
         extraEnv: []
-        # ExtraArgs are additional arguments to pass to the konnectivity agent.
+        # ExtraArgs sets additional arguments to pass to the konnectivity agent.
         extraArgs: []
-    # CloudControllerManager holds configuration for the embedded cloud controller manager. This is only available when private nodes are enabled.
+    # CloudControllerManager configures the embedded cloud controller manager. This is only available when private nodes are enabled.
     # The cloud controller manager is responsible for setting the node's ip addresses as well as the provider id for the node and other node metadata.
     cloudControllerManager:
-      # Enabled defines if the embedded cloud controller manager should be enabled. This defaults to true, but can be disabled if you want to use
+      # Enabled enables the embedded cloud controller manager. This defaults to true, but can be disabled if you want to use
       # an external cloud controller manager such as AWS or GCP. The cloud controller manager is responsible for setting the node's ip addresses as well
       # as the provider id for the node and other node metadata.
       enabled: true
     # Registry allows enabling an embedded docker image registry in vCluster. This is useful for air-gapped environments or when you don't have a public registry available to distribute images.
     registry:
-      # Enabled defines if the embedded registry should be enabled.
+      # Enabled enables the embedded registry.
       enabled: false
-      # AnonymousPull allows enabling anonymous pull for the embedded registry. This allows anybody to pull images from the registry without authentication.
+      # AnonymousPull enables anonymous pull for the embedded registry. This allows anybody to pull images from the registry without authentication.
       anonymousPull: true
-      # Config is the regular docker registry config. See https://distribution.github.io/distribution/about/configuration/ for more details.
+      # Config sets the regular docker registry config. See https://distribution.github.io/distribution/about/configuration/ for more details.
       config: {}
-    # KubeVip holds configuration for embedded kube-vip that announces the virtual cluster endpoint IP on layer 2.
+    # KubeVip configures embedded kube-vip that announces the cluster endpoint IP on layer 2.
     kubeVip:
-      # Enabled defines if embedded kube-vip should be enabled.
+      # Enabled enables embedded kube-vip.
       enabled: false
-    # GlobalMetadata is metadata that will be added to all resources deployed by Helm.
+    # GlobalMetadata sets metadata that will be added to all resources deployed by Helm.
     globalMetadata:
       annotations: {}
     # PodDisruptionBudget limits how many pods of an application can be voluntarily disrupted at once
     # to ensure availability during maintenance or scaling operations.
     podDisruptionBudget:
-      # Enabled defines if the pod disruption budget should be enabled.
+      # Enabled enables the pod disruption budget.
       enabled: false
 
-# PrivateNodes holds configuration for vCluster private nodes mode.
+# PrivateNodes configures vCluster private nodes mode.
 privateNodes:
-  # Enabled defines if dedicated nodes should be enabled.
+  # Enabled enables dedicated nodes.
   enabled: false
   
-  # Kubelet holds kubelet configuration that is used for all nodes.
+  # Kubelet configures the kubelet for all nodes.
   kubelet:
-    # Config is the config for the kubelet that will be merged into the default kubelet config. More information can be found here:
+    # Config sets the config for the kubelet that will be merged into the default kubelet config. More information can be found here:
     # https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/#kubelet-config-k8s-io-v1beta1-KubeletConfiguration
     config: {}
   
-  # AutoUpgrade holds configuration for auto upgrade.
+  # AutoUpgrade configures auto upgrade.
   autoUpgrade:
-    # Enabled defines if auto upgrade should be enabled.
+    # Enabled enables auto upgrade.
     enabled: true
-    # Concurrency is the number of nodes that can be upgraded at the same time.
+    # Concurrency sets the number of nodes that can be upgraded at the same time.
     concurrency: 1
     # PodSecurityContext specifies security context options on the pod level for the upgrade pod.
     podSecurityContext: {}
     # ContainerSecurityContext specifies security context options on the container level for the upgrade container.
     containerSecurityContext: {}
   
-  # JoinNode holds configuration specifically used during joining the node (see "kubeadm join").
+  # JoinNode configures settings specifically used during joining the node (see "kubeadm join").
   joinNode:
-    # Containerd holds configuration for the containerd join process.
+    # Containerd configures the containerd join process.
     containerd:
-      # Enabled defines if containerd should be installed and configured by vCluster.
+      # Enabled determines whether containerd should be installed and configured by vCluster.
       enabled: true
   
-  # AutoNodes stores auto nodes configuration.
+  # AutoNodes configures auto nodes.
   autoNodes: []
   
-  # VPN holds configuration for the private nodes vpn. This can be used to connect the private nodes to the control plane or
+  # VPN configures the private nodes vpn. This can be used to connect the private nodes to the control plane or
   # connect the private nodes to each other if they are not running in the same network. Platform connection is required for the vpn to work.
   vpn:
-    # Enabled defines if the private nodes vpn should be enabled.
+    # Enabled enables the private nodes vpn.
     enabled: false
-    # NodeToNode holds configuration for the node to node vpn. This can be used to connect the private nodes to each other if they are not running in the same network.
+    # NodeToNode configures the node to node vpn. This can be used to connect the private nodes to each other if they are not running in the same network.
     nodeToNode:
-      # Enabled defines if the node to node vpn should be enabled.
+      # Enabled enables the node to node vpn.
       enabled: false
   
-  # Daemon holds configuration for the private nodes daemon that is deployed on the nodes.
+  # Daemon configures the private nodes daemon that is deployed on the nodes.
   daemon:
-    # Enabled defines if the private nodes daemon should be enabled.
+    # Enabled enables the private nodes daemon.
     enabled: false
-    # ControlPlaneLoadBalancer holds configuration for the control plane load balancer. This is used to load balance the control plane traffic on the node to the control plane nodes.
+    # ControlPlaneLoadBalancer configures the control plane load balancer. This is used to load balance the control plane traffic on the node to the control plane nodes.
     # This is useful to achieve true high availability for the control plane without having to deploy a separate load balancer.
     controlPlaneLoadBalancer:
-      # Enabled defines if the control plane load balancer should be enabled. The control plane load balancer is used to load balance the control plane traffic on the node to the control plane nodes.
+      # Enabled enables the control plane load balancer. The control plane load balancer is used to load balance the control plane traffic on the node to the control plane nodes.
       enabled: false
-      # KubeProxy defines if the kube proxy should be proxied through the control plane load balancer as well.
+      # KubeProxy determines whether the kube proxy should be proxied through the control plane load balancer as well.
       kubeProxy: true
       # Port defines the port for the control plane load balancer.
       port: 11343
 
-# Deploy holds configuration for the deployment of vCluster.
+# Deploy configures components that vCluster deploys into the cluster, such as kube-proxy, CNI, CSI and metrics server.
 deploy:
-  # LocalPathProvisioner holds dedicated local path provisioner configuration.
+  # LocalPathProvisioner configures a dedicated local path provisioner.
   localPathProvisioner:
-    # Enabled defines if LocalPathProvisioner should be enabled.
+    # Enabled enables LocalPathProvisioner.
     enabled: true
   
-  # CNI holds dedicated CNI configuration.
+  # CNI configures a dedicated CNI.
   cni:
-    # Flannel holds dedicated Flannel configuration.
+    # Flannel configures dedicated Flannel settings.
     flannel:
-      # Enabled defines if Flannel should be enabled.
+      # Enabled enables Flannel.
       enabled: true
   
-  # CSI holds dedicated CSI configuration.
+  # CSI configures a dedicated CSI.
   csi:
-    # KubeVirt holds dedicated kubevirt CSI configuration.
+    # KubeVirt configures a dedicated kubevirt CSI.
     kubeVirt:
-      # Enabled defines if kubevirt CSI should be enabled. This allows workloads within this virtual cluster to use
-      # persistent volumes that vCluster provisions within its own namespace in the host cluster and hot plugs into
-      # the kubevirt virtual machines that back the nodes of this virtual cluster. The virtual machines have to run
-      # within the same namespace as this virtual cluster and vCluster annotates the nodes with the virtual machine
+      # Enabled enables kubevirt CSI. This allows workloads within this cluster to use
+      # persistent volumes that vCluster provisions within its own namespace in the control plane cluster and hot plugs into
+      # the kubevirt virtual machines that back the nodes of this cluster. The virtual machines have to run
+      # within the same namespace as this cluster and vCluster annotates the nodes with the virtual machine
       # they run on, which the CSI node plugin needs. The volumes are provisioned as CDI data volumes, so CDI has to
-      # be installed within the host cluster. This is only supported in private nodes mode.
+      # be installed within the control plane cluster. This is only supported in private nodes mode.
       enabled: false
-      # Image is the image for the kubevirt CSI node plugin. The controller side is part of the vCluster control
+      # Image sets the image for the kubevirt CSI node plugin. The controller side is part of the cluster's control
       # plane, so this is the only image that is deployed.
       image: ""
-      # ImagePullPolicy is the policy how to pull the image.
+      # ImagePullPolicy sets the policy for how to pull the image.
       imagePullPolicy: ""
-      # HostLabels are additional labels vCluster adds to the persistent volume claims it creates within the
-      # namespace of this virtual cluster in the host cluster.
+      # HostLabels sets additional labels vCluster adds to the persistent volume claims it creates within the
+      # namespace of this cluster in the control plane cluster.
       hostLabels: {}
-      # StorageClass holds configuration for the storage class that is created within this virtual cluster.
+      # StorageClass configures the storage class that is created within this cluster.
       storageClass:
-        # Enabled defines if the storage class should be created within this virtual cluster.
+        # Enabled enables creating the storage class within this cluster.
         enabled: true
-        # Name is the name of the storage class.
+        # Name sets the name of the storage class.
         name: kubevirt
-        # Default defines if the storage class should be the default storage class of this virtual cluster. This is not
+        # Default determines whether the storage class should be the default storage class of this cluster. This is not
         # allowed while deploy.localPathProvisioner is enabled, because that creates a default storage class as well and
         # two default storage classes leave it to Kubernetes which provisioner a claim without a storage class ends up on.
         default: true
-        # HostStorageClassName is the storage class within the host cluster that is used to provision the volumes.
-        # If empty, the default storage class of the host cluster is used.
+        # HostStorageClassName sets the storage class within the control plane cluster that is used to provision the volumes.
+        # If empty, the default storage class of the control plane cluster is used.
         hostStorageClassName: ""
-        # HostVolumeMode pins the volume mode of the volumes that are created within the host cluster. If empty, the
-        # storage profile CDI keeps for the storage class of the host cluster decides.
+        # HostVolumeMode pins the volume mode of the volumes that are created within the control plane cluster. If empty, the
+        # storage profile CDI keeps for the storage class of the control plane cluster decides.
         hostVolumeMode: ""
-        # Bus is the bus the volumes are attached with to the virtual machine.
+        # Bus sets the bus the volumes are attached with to the virtual machine.
         bus: scsi
   
-  # KubeProxy holds dedicated kube proxy configuration.
+  # KubeProxy configures a dedicated kube proxy.
   kubeProxy:
-    # Enabled defines if the kube proxy should be enabled.
+    # Enabled enables the kube proxy.
     enabled: true
-    # Image is the image for the kube-proxy.
+    # Image sets the image for the kube-proxy.
     image: ""
-    # ImagePullPolicy is the policy how to pull the image.
+    # ImagePullPolicy sets the policy for how to pull the image.
     imagePullPolicy: ""
-    # NodeSelector is the node selector for the kube-proxy.
+    # NodeSelector sets the node selector for the kube-proxy.
     nodeSelector: {}
-    # Tolerations is the tolerations for the kube-proxy.
+    # Tolerations sets the tolerations for the kube-proxy.
     tolerations: []
-    # ExtraEnv is the extra environment variables for the kube-proxy.
+    # ExtraEnv sets the extra environment variables for the kube-proxy.
     extraEnv: []
-    # ExtraArgs are additional arguments to pass to the kube-proxy.
+    # ExtraArgs sets additional arguments to pass to the kube-proxy.
     extraArgs: []
-    # Config is the config for the kube-proxy that will be merged into the default kube-proxy config. More information can be found here:
+    # Config sets the config for the kube-proxy that will be merged into the default kube-proxy config. More information can be found here:
     # https://kubernetes.io/docs/reference/config-api/kube-proxy-config.v1alpha1/#kubeproxy-config-k8s-io-v1alpha1-KubeProxyConfiguration
     config: {}
   
-  # Metallb holds dedicated metallb configuration.
+  # Metallb configures a dedicated metallb.
   metallb:
-    # Enabled defines if metallb should be enabled.
+    # Enabled enables metallb.
     enabled: false
-    # IPAddressPool is the IP address pool to use for metallb.
+    # IPAddressPool configures the IP address pool to use for metallb.
     ipAddressPool:
-      # Addresses is a list of IP addresses to use for the IP address pool.
+      # Addresses sets a list of IP addresses to use for the IP address pool.
       addresses: []
-      # L2Advertisement defines if L2 advertisement should be enabled for the IP address pool.
+      # L2Advertisement enables L2 advertisement for the IP address pool.
       l2Advertisement: true
   
-  # IngressNginx holds dedicated ingress-nginx configuration.
+  # IngressNginx configures a dedicated ingress-nginx.
+
   # Deprecated: We do not deploy ingress nginx and the project is being deprecated.
   ingressNginx:
-    # Enabled defines if ingress-nginx should be enabled.
+    # Enabled enables ingress-nginx.
     enabled: false
-    # DefaultIngressClass defines if the deployed ingress class should be the default ingress class.
+    # DefaultIngressClass determines whether the deployed ingress class should be the default ingress class.
     defaultIngressClass: true
   
-  # MetricsServer holds dedicated metrics server configuration.
+  # MetricsServer configures a dedicated metrics server.
   metricsServer:
-    # Enabled defines if metrics server should be enabled.
+    # Enabled enables metrics server.
     enabled: false
 
-# Integrations holds config for vCluster integrations with other operators or tools running on the host cluster
+# Integrations configures vCluster integrations with other operators or tools running on the control plane cluster.
 integrations:
-  # MetricsServer reuses the metrics server from the host cluster within the vCluster.
+  # MetricsServer reuses the metrics server from the control plane cluster within the cluster.
   metricsServer:
-    # Enabled signals the metrics server integration should be enabled.
+    # Enabled enables the metrics server integration.
     enabled: false
-    # Nodes defines if metrics-server nodes api should get proxied from host to virtual cluster.
+    # Nodes determines whether metrics-server nodes api should get proxied from the control plane cluster to the cluster.
     nodes: true
-    # Pods defines if metrics-server pods api should get proxied from host to virtual cluster.
+    # Pods determines whether metrics-server pods api should get proxied from the control plane cluster to the cluster.
     pods: true
   
-  # ExternalSecrets reuses a host external secret operator and makes certain CRDs from it available inside the vCluster.
-  # - ExternalSecrets will be synced from the virtual cluster to the host cluster.
-  # - SecretStores will be synced from the virtual cluster to the host cluster and then bi-directionally.
-  # - ClusterSecretStores will be synced from the host cluster to the virtual cluster.
+  # ExternalSecrets reuses a host external secret operator and makes certain CRDs from it available inside the cluster.
+  # - ExternalSecrets will be synced from the cluster to the control plane cluster.
+  # - SecretStores will be synced from the cluster to the control plane cluster and then bi-directionally.
+  # - ClusterSecretStores will be synced from the control plane cluster to the cluster.
   externalSecrets:
-    # Enabled defines whether the external secret integration is enabled or not
+    # Enabled enables the external secret integration.
     enabled: false
-    # Webhook defines whether the host webhooks are reused or not
+    # Webhook configures whether the host webhooks are reused.
     webhook:
       enabled: false
-    # Sync defines the syncing behavior for the integration
+    # Sync defines the syncing behavior for the integration.
     sync:
-      # ToHost defines what resources are synced from the virtual cluster to the host
+      # ToHost defines what resources are synced from the cluster to the control plane cluster.
       toHost:
-        # ExternalSecrets allows to configure if only a subset of ExternalSecrets matching a label selector should get synced from the virtual cluster to the host cluster.
+        # ExternalSecrets configures a label selector so only matching ExternalSecrets get synced from the cluster to the control plane cluster.
         externalSecrets:
+          # Selector defines the label selector a resource must match to get synced.
           selector:
             matchLabels: {}
-        # Stores defines if secret stores should get synced from the virtual cluster to the host cluster and then bi-directionally.
+        # Stores configures whether secret stores should get synced from the cluster to the control plane cluster and then bi-directionally.
         stores:
-          # Enabled defines if this option should be enabled.
+          # Enabled enables this option.
           enabled: false
+          # Selector defines the label selector a resource must match to get synced.
           selector:
             matchLabels: {}
-      # FromHost defines what resources are synced from the host cluster to the virtual cluster
+      # FromHost defines what resources are synced from the control plane cluster to the cluster.
       fromHost:
-        # ClusterStores defines if cluster secrets stores should get synced from the host cluster to the virtual cluster.
+        # ClusterStores configures whether cluster secrets stores should get synced from the control plane cluster to the cluster.
         clusterStores:
-          # Enabled defines if this option should be enabled.
+          # Enabled enables this option.
           enabled: false
+          # Selector defines the label selector a resource must match to get synced.
           selector:
             matchLabels: {}
   
-  # KubeVirt reuses a host kubevirt and makes certain CRDs from it available inside the vCluster
+  # KubeVirt reuses a host kubevirt and makes certain CRDs from it available inside the cluster.
   kubeVirt:
-    # Enabled signals if the integration should be enabled
+    # Enabled enables the integration.
     enabled: false
-    # Webhook holds configuration for enabling the webhook within the vCluster
+    # Webhook configures whether the webhook is enabled within the cluster.
     webhook:
       enabled: true
-    # Sync holds configuration on what resources to sync
+    # Sync configures what resources to sync.
     sync:
-      # If DataVolumes should get synced
+      # DataVolumes configures whether DataVolumes should get synced.
       dataVolumes:
         enabled: false
-      # If VirtualMachines should get synced
+      # VirtualMachines configures whether VirtualMachines should get synced.
       virtualMachines:
         enabled: true
-      # If VirtualMachineInstances should get synced
+      # VirtualMachineInstances configures whether VirtualMachineInstances should get synced.
       virtualMachineInstances:
         enabled: true
-      # If VirtualMachinePools should get synced
+      # VirtualMachinePools configures whether VirtualMachinePools should get synced.
       virtualMachinePools:
         enabled: true
-      # If VirtualMachineClones should get synced
+      # VirtualMachineClones configures whether VirtualMachineClones should get synced.
       virtualMachineClones:
         enabled: true
-      # If VirtualMachineInstanceMigrations should get synced
+      # VirtualMachineInstanceMigrations configures whether VirtualMachineInstanceMigrations should get synced.
       virtualMachineInstanceMigrations:
         enabled: true
   
-  # CertManager reuses a host cert-manager and makes its CRDs from it available inside the vCluster.
-  # - Certificates and Issuers will be synced from the virtual cluster to the host cluster.
-  # - ClusterIssuers will be synced from the host cluster to the virtual cluster.
+  # CertManager reuses a host cert-manager and makes its CRDs from it available inside the cluster.
+  # - Certificates and Issuers will be synced from the cluster to the control plane cluster.
+  # - ClusterIssuers will be synced from the control plane cluster to the cluster.
   certManager:
-    # Enabled defines if this option should be enabled.
+    # Enabled enables this option.
     enabled: false
-    # Sync contains advanced configuration for syncing cert-manager resources.
+    # Sync configures advanced syncing of cert-manager resources.
     sync:
+      # ToHost configures syncing of cert-manager Certificates and Issuers from the cluster to the control plane cluster.
       toHost:
-        # Certificates defines if certificates should get synced from the virtual cluster to the host cluster.
+        # Certificates configures whether certificates should get synced from the cluster to the control plane cluster.
         certificates:
           enabled: true
-        # Issuers defines if issuers should get synced from the virtual cluster to the host cluster.
+        # Issuers configures whether issuers should get synced from the cluster to the control plane cluster.
         issuers:
           enabled: true
+      # FromHost configures syncing of cert-manager ClusterIssuers from the control plane cluster to the cluster.
       fromHost:
-        # ClusterIssuers defines if (and which) cluster issuers should get synced from the host cluster to the virtual cluster.
+        # ClusterIssuers configures whether (and which) cluster issuers should get synced from the control plane cluster to the cluster.
         clusterIssuers:
-          # Enabled defines if this option should be enabled.
+          # Enabled enables this option.
           enabled: true
           # Selector defines what cluster issuers should be imported.
           selector:
             labels: {}
   
-  # Istio syncs DestinationRules, Gateways and VirtualServices from virtual cluster to the host.
+  # Istio syncs DestinationRules, Gateways and VirtualServices from the cluster to the control plane cluster.
+
   # Deprecated: The Istio integration is deprecated and will be removed in a future release.
   istio:
-    # Enabled defines if this option should be enabled.
+    # Enabled enables this option.
     enabled: false
+    # Sync configures syncing of Istio resources between the cluster and the control plane cluster.
     sync:
+      # ToHost configures syncing of Istio DestinationRules, Gateways, and VirtualServices from the cluster to the control plane cluster.
       toHost:
+        # DestinationRules configures whether Istio DestinationRules should get synced from the cluster to the control plane cluster.
         destinationRules:
           enabled: true
+        # Gateways configures whether Istio Gateways should get synced from the cluster to the control plane cluster.
         gateways:
           enabled: true
+        # VirtualServices configures whether Istio VirtualServices should get synced from the cluster to the control plane cluster.
         virtualServices:
           enabled: true
 
-# RBAC options for the virtual cluster.
+# RBAC configures RBAC options for the cluster.
 rbac:
-  # Role holds virtual cluster role configuration
+  # Role configures the Role vCluster creates in its control plane namespace (a ClusterRole when sync.toHost.namespaces is enabled).
   role:
-    # Enabled defines if the role should be enabled or disabled.
+    # Enabled enables or disables the role.
     enabled: true
-    # OverwriteRules will overwrite the role rules completely.
+    # OverwriteRules overwrites the role rules completely.
     overwriteRules: []
-    # ExtraRules will add rules to the role.
+    # ExtraRules adds rules to the role.
     extraRules: []
   
-  # ClusterRole holds virtual cluster cluster role configuration
+  # ClusterRole configures the ClusterRole vCluster creates in the control plane cluster for its own service account.
   clusterRole:
-    # Enabled defines if the cluster role should be enabled or disabled. If auto, vCluster automatically determines whether the virtual cluster requires a cluster role.
+    # Enabled enables or disables the cluster role. If auto, vCluster automatically determines whether the cluster requires a cluster role.
     enabled: auto
-    # OverwriteRules will overwrite the cluster role rules completely.
+    # OverwriteRules overwrites the cluster role rules completely.
     overwriteRules: []
-    # ExtraRules will add rules to the cluster role.
+    # ExtraRules adds rules to the cluster role.
     extraRules: []
   
   # EnableVolumeSnapshotRules enables all required volume snapshot rules in the Role and
   # ClusterRole.
   enableVolumeSnapshotRules:
-    # Enabled defines if this option should be enabled.
+    # Enabled enables this option.
     enabled: auto
 
-# Networking options related to the virtual cluster.
+# Networking configures networking options related to the cluster.
 networking:
-  # PodCIDR holds the pod cidr for the virtual cluster. This should only be set if privateNodes.enabled is true.
+  # PodCIDR sets the pod cidr for the cluster. This should only be set if privateNodes.enabled is true.
   podCIDR: "10.244.0.0/16"
   
-  # ReplicateServices allows replicating services from the host within the virtual cluster or the other way around.
+  # ReplicateServices allows replicating services from the control plane cluster within the cluster or the other way around.
   replicateServices:
-    # ToHost defines the services that should get synced from virtual cluster to the host cluster. If services are
-    # synced to a different namespace than the virtual cluster is in, additional permissions for the other namespace
+    # ToHost defines the services that should get synced from cluster to the control plane cluster. If services are
+    # synced to a different namespace than the cluster is in, additional permissions for the other namespace
     # are required.
     toHost: []
-    # FromHost defines the services that should get synced from the host to the virtual cluster.
+    # FromHost defines the services that should get synced from the control plane cluster to the cluster.
     fromHost: []
   
-  # ResolveDNS allows to define extra DNS rules. This only works if embedded coredns is configured.
+  # ResolveDNS allows defining extra DNS rules. This only works if embedded coredns is configured.
   resolveDNS: []
   
-  # Advanced holds advanced network options.
+  # Advanced configures advanced network options.
   advanced:
-    # ClusterDomain is the Kubernetes cluster domain to use within the virtual cluster.
+    # ClusterDomain sets the Kubernetes cluster domain to use within the cluster.
     clusterDomain: "cluster.local"
-    # FallbackHostCluster allows to fallback dns to the host cluster. This is useful if you want to reach host services without
+    # FallbackHostCluster allows falling back dns to the control plane cluster. This is useful if you want to reach host services without
     # any other modification. You will need to provide a namespace for the service, e.g. my-other-service.my-other-namespace
     fallbackHostCluster: false
     # ProxyKubelets allows rewriting certain metrics and stats from the Kubelet to "fake" this for applications such as
     # prometheus or other node exporters.
     proxyKubelets:
-      # ByHostname will add a special vCluster hostname to the nodes where the node can be reached at. This doesn't work
+      # ByHostname adds a special vCluster hostname to the nodes where the node can be reached at. This doesn't work
       # for all applications, e.g. Prometheus requires a node IP.
       byHostname: true
-      # ByIP will create a separate service in the host cluster for every node that will point to virtual cluster and will be used to
+      # ByIP creates a separate service in the control plane cluster for every node that will point to cluster and will be used to
       # route traffic.
       byIP: true
 
-# Policies to enforce for the virtual cluster deployment as well as within the virtual cluster.
+# Policies configures policies to enforce for the cluster deployment as well as within the cluster.
 policies:
-  # ResourceQuota specifies resource quota options.
+  # ResourceQuota configures the resource quota.
   resourceQuota:
-    # Enabled defines if the resource quota should be enabled. "auto" means that if limitRange is enabled,
+    # Enabled enables the resource quota. "auto" means that if limitRange is enabled,
     # the resourceQuota will be enabled as well.
     enabled: auto
     labels: {}
     annotations: {}
-    # Quota are the quota options
+    # Quota sets the quota options.
     quota:
       requests.cpu: 10
       requests.memory: 20Gi
@@ -1241,58 +1261,58 @@ policies:
       count/secrets: 100
       count/configmaps: 100
       count/persistentvolumeclaims: 20
-    # ScopeSelector is the resource quota scope selector
+    # ScopeSelector sets the resource quota scope selector.
     scopeSelector:
       matchExpressions: []
-    # Scopes are the resource quota scopes
+    # Scopes sets the resource quota scopes.
     scopes: []
   
-  # LimitRange specifies limit range options.
+  # LimitRange configures the limit range.
   limitRange:
-    # Enabled defines if the limit range should be deployed by vCluster. "auto" means that if resourceQuota is enabled,
+    # Enabled determines whether the limit range should be deployed by vCluster. "auto" means that if resourceQuota is enabled,
     # the limitRange will be enabled as well.
     enabled: auto
     labels: {}
     annotations: {}
-    # Default are the default limits for the limit range
+    # Default sets the default limits for the limit range.
     default:
       ephemeral-storage: 8Gi
       memory: 512Mi
       cpu: "1"
-    # DefaultRequest are the default request options for the limit range
+    # DefaultRequest sets the default request options for the limit range.
     defaultRequest:
       ephemeral-storage: 3Gi
       memory: 128Mi
       cpu: 100m
-    # Min are the min limits for the limit range
+    # Min sets the min limits for the limit range.
     min: {}
-    # Max are the max limits for the limit range
+    # Max sets the max limits for the limit range.
     max: {}
   
-  # NetworkPolicy specifies network policy options.
+  # NetworkPolicy configures the network policy.
   networkPolicy:
-    # Enabled defines if the network policy should be deployed by vCluster.
+    # Enabled determines whether the network policy should be deployed by vCluster.
     enabled: false
     labels: {}
     annotations: {}
-    # FallbackDNS is the fallback DNS server to use if the virtual cluster does not have a DNS server.
+    # FallbackDNS sets the fallback DNS server to use if the cluster does not have a DNS server.
     fallbackDns: 8.8.8.8
-    # ControlPlane network policy rules
+    # ControlPlane defines control plane network policy rules.
     controlPlane:
-      # Ingress rules for the vCluster control plane.
+      # Ingress defines ingress rules for the cluster's control plane.
       ingress: []
-      # Egress rules for the vCluster control plane.
+      # Egress defines egress rules for the cluster's control plane.
       egress: []
-    # Workload network policy rules
+    # Workload defines workload network policy rules.
     workload:
-      # PublicEgress holds the public outgoing connections options for the vCluster workloads.
+      # PublicEgress configures public outgoing connections for the cluster's workloads.
       publicEgress:
-        # Enabled defines if the workload public egress should be enabled or disabled.
+        # Enabled enables or disables the workload public egress.
         enabled: true
         # CIDR defines the allowed workload public egress destination.
         # Valid examples are "0.0.0.0/0", "192.168.1.0/24" or "2001:db8::/64"
         cidr: 0.0.0.0/0
-        # Except is a slice of CIDRs that should not be included. Items outside the cidr range will be rejected.
+        # Except lists the CIDRs that should not be included. Items outside the cidr range will be rejected.
         # Valid examples are "192.168.1.0/24" or "2001:db8::/64".
         # +optional
         except:
@@ -1301,116 +1321,116 @@ policies:
           - 10.0.0.0/8
           - 172.16.0.0/12
           - 192.168.0.0/16
-      # Ingress rules for the vCluster workloads.
+      # Ingress defines ingress rules for the cluster's workloads.
       ingress: []
-      # Egress rules for the vCluster workloads.
+      # Egress defines egress rules for the cluster's workloads.
       egress: []
   
-  # CentralAdmission defines what validating or mutating webhooks should be enforced within the virtual cluster.
+  # CentralAdmission defines what validating or mutating webhooks should be enforced within the cluster.
   centralAdmission:
-    # ValidatingWebhooks are validating webhooks that should be enforced in the virtual cluster
+    # ValidatingWebhooks sets the validating webhooks that should be enforced in the cluster.
     validatingWebhooks: []
-    # MutatingWebhooks are mutating webhooks that should be enforced in the virtual cluster
+    # MutatingWebhooks sets the mutating webhooks that should be enforced in the cluster.
     mutatingWebhooks: []
 
-# ExportKubeConfig describes how vCluster should export the vCluster kubeConfig file.
+# ExportKubeConfig configures how vCluster should export the cluster's kubeConfig file.
 exportKubeConfig:
-  # Context is the name of the context within the generated kubeconfig to use.
+  # Context sets the name of the context within the generated kubeconfig to use.
   context: ""
   
-  # Override the default https://localhost:8443 and specify a custom hostname for the generated kubeconfig.
+  # Server overrides the default https://localhost:8443 and specifies a custom hostname for the generated kubeconfig.
   server: ""
   
-  # If tls should get skipped for the server
+  # Insecure determines whether tls should get skipped for the server.
   insecure: false
   
-  # ServiceAccount can be used to generate a service account token instead of the default certificates.
+  # ServiceAccount configures the exported kubeconfig to use a service account token instead of the default certificates.
   serviceAccount:
-    # Name of the service account to be used to generate a service account token instead of the default certificates.
+    # Name sets the name of the service account to be used to generate a service account token instead of the default certificates.
     name: ""
-    # Namespace of the service account to be used to generate a service account token instead of the default certificates.
+    # Namespace sets the namespace of the service account to be used to generate a service account token instead of the default certificates.
     # If omitted, will use the kube-system namespace.
     namespace: ""
-    # ClusterRole to assign to the service account.
+    # ClusterRole sets the ClusterRole to assign to the service account.
     clusterRole: ""
   
-  # Declare in which host cluster secret vCluster should store the generated virtual cluster kubeconfig.
+  # Secret declares in which control plane cluster secret vCluster should store the generated cluster kubeconfig.
   # If this is not defined, vCluster will create it with `vc-NAME`. If you specify another name,
   # vCluster creates the config in this other secret.
 
   # Deprecated: Use AdditionalSecrets instead.
   secret:
-    # Name is the name of the secret where the kubeconfig should get stored.
+    # Name sets the name of the secret where the kubeconfig should get stored.
     name: ""
-    # Namespace where vCluster should store the kubeconfig secret. If this is not equal to the namespace
+    # Namespace sets the namespace where vCluster should store the kubeconfig secret. If this is not equal to the namespace
     # where you deployed vCluster, you need to make sure vCluster has access to this other namespace.
     namespace: ""
   
-  # AdditionalSecrets specifies the additional host cluster secrets in which vCluster will store the
-  # generated virtual cluster kubeconfigs.
+  # AdditionalSecrets specifies the additional control plane cluster secrets in which vCluster will store the
+  # generated cluster kubeconfigs.
   additionalSecrets: []
 
-# Define which vCluster plugins to load.
+# Plugins defines which vCluster plugins to load.
 plugins: {}
 
-# Experimental features for vCluster. Configuration here might change, so be careful with this.
+# Experimental configures experimental features for vCluster. Configuration here might change, so be careful with this.
 experimental:
-  # Docker allows you to configure Docker related settings when deploying a vCluster using Docker.
+  # Docker configures Docker related settings when deploying a cluster using Docker.
   docker:
-    # Defines if vCluster should configure load balancer services inside the vCluster. This might require
-    # sudo access on the host cluster for docker desktop or rancher desktop on macos.
+    # LoadBalancer configures whether vCluster should configure load balancer services inside the cluster. This might require
+    # sudo access on the control plane cluster for docker desktop or rancher desktop on macos.
     loadBalancer:
-      # Enabled defines if this option should be enabled.
+      # Enabled enables this option.
       enabled: true
-      # ForwardPorts defines if the load balancer ips should be made available locally
+      # ForwardPorts determines whether the load balancer ips should be made available locally
       # via port forwarding. This will be only done if necessary for example on macos when using docker desktop.
       forwardPorts: true
-    # Defines if docker images should be pulled from the host docker daemon. This prevents pulling images again and allows to
-    # use purely local images. Only works if containerd image storage is used. For more information, see https://docs.docker.com/engine/storage/containerd
+    # RegistryProxy configures whether docker images should be pulled from the host docker daemon. This prevents pulling images again and allows to
+    # use purely local images. Only works if containerd image storage is used. For more information, see https://docs.docker.com/engine/storage/containerd.
     registryProxy:
       enabled: true
   
-  # Proxy enables vCluster-to-vCluster proxying of resources
+  # Proxy enables cluster-to-cluster proxying of resources.
   proxy:
-    # CustomResources is a map of resource keys (format: "kind.apiGroup/version") to proxy configuration
+    # CustomResources maps resource keys (format: "kind.apiGroup/version") to proxy configuration.
     customResources: {}
   
-  # SyncSettings are advanced settings for the syncer controller.
+  # SyncSettings configures advanced settings for the syncer controller.
   syncSettings:
-    # SetOwner specifies if vCluster should set an owner reference on the synced objects to the vCluster service. This allows for easy garbage collection.
+    # SetOwner determines whether vCluster should set an owner reference on the synced objects to the vCluster service. This allows for easy garbage collection.
     setOwner: true
   
-  # Deploy allows you to configure manifests and Helm charts to deploy within the host or virtual cluster.
+  # Deploy configures manifests and Helm charts to deploy within the control plane cluster or the cluster.
   deploy:
-    # Host defines what manifests to deploy into the host cluster
+    # Host defines what manifests to deploy into the control plane cluster.
     host:
-      # Manifests are raw Kubernetes manifests that should get applied within the host cluster.
+      # Manifests sets raw Kubernetes manifests that should get applied within the control plane cluster.
       manifests: ""
-      # ManifestsTemplate is a Kubernetes manifest template that will be rendered with vCluster values before applying it within the host cluster.
+      # ManifestsTemplate sets a Kubernetes manifest template that will be rendered with vCluster values before applying it within the control plane cluster.
       manifestsTemplate: ""
-    # VCluster defines what manifests and charts to deploy into the vCluster
+    # VCluster defines what manifests and charts to deploy into the cluster.
     vcluster:
-      # Manifests are raw Kubernetes manifests that should get applied within the virtual cluster.
+      # Manifests sets raw Kubernetes manifests that should get applied within the cluster.
       manifests: ""
-      # ManifestsTemplate is a Kubernetes manifest template that will be rendered with vCluster values before applying it within the virtual cluster.
+      # ManifestsTemplate sets a Kubernetes manifest template that will be rendered with vCluster values before applying it within the cluster.
       manifestsTemplate: ""
-      # Helm are Helm charts that should get deployed into the virtual cluster
+      # Helm sets Helm charts that should get deployed into the cluster.
       helm: []
   
-  # NodeMonitors allows you to create a service monitor for each node.
+  # NodeMonitors defines service monitor templates. For each entry, vCluster creates a service monitor per node that matches its node selector.
   nodeMonitors: []
 
-# Configuration related to telemetry gathered about vCluster usage.
+# Telemetry configures telemetry gathered about vCluster usage.
 telemetry:
-  # Enabled specifies that the telemetry for the vCluster control plane should be enabled.
+  # Enabled enables telemetry for the cluster's control plane.
   enabled: true
 
-# Logging provides structured logging options
+# Logging provides structured logging options.
 logging:
   # Encoding specifies the format of vCluster logs, it can either be json or console.
   encoding: console
   
-  # File configures additive file logging for the vCluster control plane.
+  # File configures additive file logging for the cluster's control plane.
   file:
     # Enabled controls whether vCluster logs are also written to a file.
     # The path is fixed at /var/log/vcluster/vcluster.log,

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/loft-sh/api/v5/pkg/vclusterconfig"
 	"github.com/loft-sh/vcluster/config"
 )
 
@@ -176,11 +177,11 @@ func convertSchedulerValues(oldConfig *LegacyK8s, newContainer *config.DistroCon
 
 func convertBaseValues(oldConfig BaseHelm, newConfig *config.Config) error {
 	newConfig.ControlPlane.Advanced.GlobalMetadata.Annotations = oldConfig.GlobalAnnotations
-	newConfig.Pro = oldConfig.Pro
+	newConfig.Pro = oldConfig.Pro //nolint:staticcheck // SA1019: migrating the legacy config sets deprecated fields
 	if strings.Contains(oldConfig.ProLicenseSecret, "/") {
 		splitted := strings.Split(oldConfig.ProLicenseSecret, "/")
-		err := newConfig.SetPlatformConfig(&config.PlatformConfig{
-			APIKey: config.PlatformAPIKey{
+		err := newConfig.SetPlatformConfig(&vclusterconfig.Platform{
+			APIKey: vclusterconfig.PlatformAPIKey{
 				SecretName: splitted[1],
 				Namespace:  splitted[0],
 			},
@@ -189,8 +190,8 @@ func convertBaseValues(oldConfig BaseHelm, newConfig *config.Config) error {
 			return err
 		}
 	} else {
-		err := newConfig.SetPlatformConfig(&config.PlatformConfig{
-			APIKey: config.PlatformAPIKey{
+		err := newConfig.SetPlatformConfig(&vclusterconfig.Platform{
+			APIKey: vclusterconfig.PlatformAPIKey{
 				SecretName: oldConfig.ProLicenseSecret,
 			},
 		})
@@ -202,7 +203,7 @@ func convertBaseValues(oldConfig BaseHelm, newConfig *config.Config) error {
 	newConfig.ControlPlane.Advanced.DefaultImageRegistry = strings.TrimSuffix(oldConfig.DefaultImageRegistry, "/")
 
 	if len(oldConfig.Plugin) > 0 {
-		err := convertObject(oldConfig.Plugin, &newConfig.Plugin)
+		err := convertObject(oldConfig.Plugin, &newConfig.Plugin) //nolint:staticcheck // SA1019: migrating the legacy config sets deprecated fields
 		if err != nil {
 			return err
 		}
@@ -731,27 +732,27 @@ func migrateFlag(key, value string, newConfig *config.Config) error {
 		if value == "" {
 			return fmt.Errorf("value is missing")
 		}
-		newConfig.Experimental.VirtualClusterKubeConfig.RequestHeaderCACert = value
+		newConfig.Experimental.VirtualClusterKubeConfig.RequestHeaderCACert = value //nolint:staticcheck // SA1019: migrating the legacy config sets deprecated fields
 	case "client-ca-cert":
 		if value == "" {
 			return fmt.Errorf("value is missing")
 		}
-		newConfig.Experimental.VirtualClusterKubeConfig.ClientCACert = value
+		newConfig.Experimental.VirtualClusterKubeConfig.ClientCACert = value //nolint:staticcheck // SA1019: migrating the legacy config sets deprecated fields
 	case "server-ca-cert":
 		if value == "" {
 			return fmt.Errorf("value is missing")
 		}
-		newConfig.Experimental.VirtualClusterKubeConfig.ServerCACert = value
+		newConfig.Experimental.VirtualClusterKubeConfig.ServerCACert = value //nolint:staticcheck // SA1019: migrating the legacy config sets deprecated fields
 	case "server-ca-key":
 		if value == "" {
 			return fmt.Errorf("value is missing")
 		}
-		newConfig.Experimental.VirtualClusterKubeConfig.ServerCAKey = value
+		newConfig.Experimental.VirtualClusterKubeConfig.ServerCAKey = value //nolint:staticcheck // SA1019: migrating the legacy config sets deprecated fields
 	case "kube-config":
 		if value == "" {
 			return fmt.Errorf("value is missing")
 		}
-		newConfig.Experimental.VirtualClusterKubeConfig.KubeConfig = value
+		newConfig.Experimental.VirtualClusterKubeConfig.KubeConfig = value //nolint:staticcheck // SA1019: migrating the legacy config sets deprecated fields
 	case "tls-san":
 		if value == "" {
 			return fmt.Errorf("value is missing")
@@ -784,10 +785,10 @@ func migrateFlag(key, value string, newConfig *config.Config) error {
 		}
 	case "enable-scheduler":
 		if value == "" || value == "true" {
-			newConfig.ControlPlane.Advanced.VirtualScheduler.Enabled = true
+			newConfig.ControlPlane.Advanced.VirtualScheduler.Enabled = true //nolint:staticcheck // SA1019: migrating the legacy config sets deprecated fields
 		} else if value == "false" {
 			newConfig.ControlPlane.Distro.K8S.Scheduler.Enabled = false
-			newConfig.ControlPlane.Advanced.VirtualScheduler.Enabled = false
+			newConfig.ControlPlane.Advanced.VirtualScheduler.Enabled = false //nolint:staticcheck // SA1019: migrating the legacy config sets deprecated fields
 		}
 	case "disable-fake-kubelets":
 		if value == "" || value == "true" {

@@ -821,7 +821,7 @@ func validateEnabledIntegrations(
 	toHostCustomResources map[string]config.SyncToHostCustomResource,
 	fromHostCustomResources map[string]config.SyncFromHostCustomResource,
 	integrations config.Integrations) error {
-	if err := validateIstioEnabled(toHostCustomResources, integrations.Istio); err != nil {
+	if err := validateIstioEnabled(toHostCustomResources, integrations.Istio); err != nil { //nolint:staticcheck // SA1019: the Istio integration is deprecated but still validated until it is removed
 		return err
 	}
 	if err := validateCertManagerEnabled(toHostCustomResources, fromHostCustomResources, integrations.CertManager); err != nil {
@@ -975,7 +975,7 @@ func validatePrivatedNodesMode(vConfig *VirtualClusterConfig) error {
 	if vConfig.Integrations.ExternalSecrets.Enabled {
 		return fmt.Errorf("external-secrets integration is not supported in private nodes mode")
 	}
-	if vConfig.Integrations.Istio.Enabled {
+	if vConfig.Integrations.Istio.Enabled { //nolint:staticcheck // SA1019: the Istio integration is deprecated but still validated until it is removed
 		return fmt.Errorf("istio integration is not supported in private nodes mode")
 	}
 	if vConfig.Integrations.KubeVirt.Enabled {

@@ -783,8 +783,8 @@ func buildCommand(pluginPath string, vConfig *config.VirtualClusterConfig) (*exe
 	pluginConfig := ""
 
 	// legacy plugin
-	if vConfig.Plugin != nil {
-		legacyPlugin, ok := vConfig.Plugin[pluginName]
+	if vConfig.Plugin != nil { //nolint:staticcheck // SA1019: legacy plugins are still supported
+		legacyPlugin, ok := vConfig.Plugin[pluginName] //nolint:staticcheck // SA1019: legacy plugins are still supported
 		if ok && legacyPlugin.Version == "v2" {
 			pluginConfigEncoded, err := yaml.Marshal(legacyPlugin.Config)
 			if err != nil {

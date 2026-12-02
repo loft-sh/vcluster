@@ -42,7 +42,7 @@ func TestGetStandaloneKubeClientConfigUsesExplicitKubeConfig(t *testing.T) {
 
 	vConfig := &vclusterconfig.VirtualClusterConfig{}
 	vConfig.ControlPlane.Standalone.DataDir = dataDir
-	vConfig.Experimental.VirtualClusterKubeConfig.KubeConfig = explicitKubeConfigPath
+	vConfig.Experimental.VirtualClusterKubeConfig.KubeConfig = explicitKubeConfigPath //nolint:staticcheck // SA1019: test covers the deprecated field
 
 	clientConfig, err := getStandaloneKubeClientConfig(vConfig)
 	if err != nil {

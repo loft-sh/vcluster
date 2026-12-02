@@ -57,7 +57,7 @@ func TestEndpoints(t *testing.T) {
 		{"deployed", func(c *config.Config) { c.ControlPlane.BackingStore.Etcd.Deploy.Enabled = true }, []string{"/metrics", "/metrics/controller-manager", "/metrics/syncer"}},
 		{"external", func(c *config.Config) { c.ControlPlane.BackingStore.Etcd.External.Enabled = true }, []string{"/metrics", "/metrics/controller-manager", "/metrics/syncer"}},
 		{"scheduler", func(c *config.Config) { c.ControlPlane.Distro.K8S.Scheduler.Enabled = true }, []string{"/metrics", "/metrics/controller-manager", "/metrics/syncer", "/metrics/scheduler", "/metrics/kine"}},
-		{"virtual scheduler", func(c *config.Config) { c.ControlPlane.Advanced.VirtualScheduler.Enabled = true }, []string{"/metrics", "/metrics/controller-manager", "/metrics/syncer", "/metrics/scheduler", "/metrics/kine"}},
+		{"virtual scheduler", func(c *config.Config) { c.ControlPlane.Advanced.VirtualScheduler.Enabled = true }, []string{"/metrics", "/metrics/controller-manager", "/metrics/syncer", "/metrics/scheduler", "/metrics/kine"}}, //nolint:staticcheck // SA1019: handle the deprecated scheduler config for older charts
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := testReconciler(t)

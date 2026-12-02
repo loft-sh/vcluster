@@ -329,7 +329,7 @@ func (r *Reconciler) buildServiceMonitor(serviceLabels map[string]string) *unstr
 	endpoints := []interface{}{}
 	names := []string{"apiserver", "controller-manager", "syncer"}
 	cp := r.config.ControlPlane
-	if cp.Distro.K8S.Scheduler.Enabled || cp.Advanced.VirtualScheduler.Enabled {
+	if cp.Distro.K8S.Scheduler.Enabled || cp.Advanced.VirtualScheduler.Enabled { //nolint:staticcheck // SA1019: handle the deprecated scheduler config for older charts
 		names = append(names, "scheduler")
 	}
 	if cp.BackingStore.Etcd.Embedded.Enabled {
