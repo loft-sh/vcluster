@@ -105,7 +105,7 @@ func printVClusters(ctx context.Context, options *ListOptions, output []ListVClu
 }
 
 func ossToVClusters(vClusters []find.VCluster, currentContext string) []ListVCluster {
-	var output []ListVCluster
+	output := make([]ListVCluster, 0, len(vClusters))
 	for _, vCluster := range vClusters {
 		vClusterOutput := ListVCluster{
 			Name:       vCluster.Name,
