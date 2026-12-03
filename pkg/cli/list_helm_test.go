@@ -1,11 +1,17 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
+	"github.com/loft-sh/log"
 	"github.com/loft-sh/vcluster/pkg/cli/find"
+	"github.com/loft-sh/vcluster/pkg/cli/flags"
 	"github.com/loft-sh/vcluster/pkg/platform"
+	"github.com/sirupsen/logrus"
 	"gotest.tools/v3/assert"
 )
 
@@ -38,4 +44,17 @@ func TestListEmptyJSONOutput(t *testing.T) {
 			assert.Equal(t, string(got), "[]")
 		})
 	}
+}
+
+func TestListEmptyJSONPrint(t *testing.T) {
+	out := &bytes.Buffer{}
+	logger := log.NewStreamLogger(out, out, logrus.InfoLevel)
+	opts := &ListOptions{Output: "json"}
+
+	assert.NilError(t, printVClusters(context.Background(), opts, ossToVClusters(nil, "my-context"), &flags.GlobalFlags{}, logger))
+	assert.Equal(t, strings.TrimSpace(out.String()), "[]")
+
+	out.Reset()
+	assert.NilError(t, printProVClusters(context.Background(), opts, proToVClusters(nil, "my-context"), &flags.GlobalFlags{}, logger))
+	assert.Equal(t, strings.TrimSpace(out.String()), "[]")
 }
