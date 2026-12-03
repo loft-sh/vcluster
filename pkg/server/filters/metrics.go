@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -97,8 +98,8 @@ func WithMetricsProxy(h http.Handler, registerCtx *synccontext.RegisterContext) 
 	})
 }
 
-func rewritePrometheusMetrics(ctx *synccontext.SyncContext, req *http.Request, data []byte) ([]byte, error) {
-	metricsFamilies, err := MetricsDecode(data)
+func rewritePrometheusMetrics(ctx *synccontext.SyncContext, req *http.Request, respHeader http.Header, data []byte) ([]byte, error) {
+	metricsFamilies, err := MetricsDecodeWithHeader(data, respHeader)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +282,7 @@ func handleNodeRequest(ctx *synccontext.RegisterContext, w http.ResponseWriter, 
 	// now rewrite the metrics
 	newData := data
 	if IsKubeletMetrics(req.URL.Path) {
-		newData, err = rewritePrometheusMetrics(ctx.ToSyncContext("node-request"), req, data)
+		newData, err = rewritePrometheusMetrics(ctx.ToSyncContext("node-request"), req, header, data)
 		if err != nil {
 			return false, err
 		}
@@ -502,6 +503,40 @@ func rewritePods(ctx *synccontext.SyncContext, data []byte) ([]byte, error) {
 	return json.MarshalIndent(podList, "", "  ")
 }
 
+// MetricsDecodeWithHeader decodes Prometheus metrics according to the Content-Type of the
+// upstream response. Delimited protobuf is decoded as such, everything else is treated as
+// Prometheus text format.
+func MetricsDecodeWithHeader(data []byte, header http.Header) ([]*dto.MetricFamily, error) {
+	format := expfmt.ResponseFormat(header)
+	if format.FormatType() != expfmt.TypeProtoDelim {
+		return MetricsDecode(data)
+	}
+
+	decoder := expfmt.NewDecoder(bytes.NewReader(data), format)
+	metricFamilies := []*dto.MetricFamily{}
+	for {
+		fam := &dto.MetricFamily{}
+		if err := decoder.Decode(fam); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+
+			return nil, fmt.Errorf("reading protobuf format failed: %w", err)
+		}
+
+		metricFamilies = append(metricFamilies, fam)
+	}
+
+	sortMetricFamilies(metricFamilies)
+	return metricFamilies, nil
+}
+
+func sortMetricFamilies(fams []*dto.MetricFamily) {
+	sort.Slice(fams, func(i, j int) bool {
+		return fams[i].GetName() < fams[j].GetName()
+	})
+}
+
 func MetricsDecode(data []byte) ([]*dto.MetricFamily, error) {
 	parser := expfmt.NewTextParser(model.UTF8Validation)
 	metricFamilies, err := parser.TextToMetricFamilies(strings.NewReader(string(data)))
@@ -519,9 +554,7 @@ func MetricsDecode(data []byte) ([]*dto.MetricFamily, error) {
 
 		metricFamiliesArr = append(metricFamiliesArr, fam)
 	}
-	sort.Slice(metricFamiliesArr, func(i int, j int) bool {
-		return *metricFamiliesArr[i].Name < *metricFamiliesArr[j].Name
-	})
+	sortMetricFamilies(metricFamiliesArr)
 
 	return metricFamiliesArr, nil
 }
