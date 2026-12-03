@@ -48,7 +48,7 @@ func ListPlatform(ctx context.Context, options *ListOptions, globalFlags *flags.
 }
 
 func proToVClusters(vClusters []*platform.VirtualClusterInstanceProject, currentContext string) []ListProVCluster {
-	var output []ListProVCluster
+	output := make([]ListProVCluster, 0, len(vClusters))
 	for _, vCluster := range vClusters {
 		status := string(vCluster.VirtualCluster.Status.Phase)
 		if vCluster.VirtualCluster.DeletionTimestamp != nil {
