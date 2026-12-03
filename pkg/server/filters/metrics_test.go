@@ -1,12 +1,24 @@
 package filters
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/loft-sh/vcluster/pkg/scheme"
+	syncertesting "github.com/loft-sh/vcluster/pkg/syncer/testing"
+	testingutil "github.com/loft-sh/vcluster/pkg/util/testing"
+	"github.com/loft-sh/vcluster/pkg/util/translate"
+	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/common/expfmt"
+	"gotest.tools/v3/assert"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/serializer"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 )
 
 func TestParseKubeletContainerLogsPath(t *testing.T) {
@@ -472,4 +484,360 @@ func TestHasDotSegment(t *testing.T) {
 			t.Fatalf("hasDotSegment(%q) = %v, want %v", tt.path, got, tt.want)
 		}
 	}
+}
+
+const (
+	kubeletProtoContentType = "application/vnd.google.protobuf; proto=io.prometheus.client.MetricFamily; encoding=delimited; escaping=underscores"
+	kubeletTextContentType  = "text/plain; version=0.0.4; charset=utf-8"
+
+	protobufTextContentType        = "application/vnd.google.protobuf; proto=io.prometheus.client.MetricFamily; encoding=text"
+	protobufCompactTextContentType = "application/vnd.google.protobuf; proto=io.prometheus.client.MetricFamily; encoding=compact-text"
+)
+
+func testGaugeFamily(name, help, pod string, value float64) *dto.MetricFamily {
+	metricType := dto.MetricType_GAUGE
+	metric := &dto.Metric{Gauge: &dto.Gauge{Value: &value}}
+	if pod != "" {
+		podLabel, podValue := "pod", pod
+		metric.Label = []*dto.LabelPair{{Name: &podLabel, Value: &podValue}}
+	}
+
+	return &dto.MetricFamily{
+		Name:   &name,
+		Help:   &help,
+		Type:   &metricType,
+		Metric: []*dto.Metric{metric},
+	}
+}
+
+func encodeTestFamilies(t *testing.T, format expfmt.Format, fams ...*dto.MetricFamily) []byte {
+	t.Helper()
+
+	buf := &bytes.Buffer{}
+	encoder := expfmt.NewEncoder(buf, format)
+	for _, fam := range fams {
+		assert.NilError(t, encoder.Encode(fam), "encode family %s", fam.GetName())
+	}
+
+	return buf.Bytes()
+}
+
+func TestMetricsDecodeWithHeader(t *testing.T) {
+	// deliberately unsorted so we verify that both formats are sorted alphabetically
+	protoBody := encodeTestFamilies(t, expfmt.NewFormat(expfmt.TypeProtoDelim),
+		testGaugeFamily("zz_metric", "last", "pod-a", 1),
+		testGaugeFamily("aa_metric", "first", "", 2),
+	)
+	textBody := encodeTestFamilies(t, expfmt.NewFormat(expfmt.TypeTextPlain),
+		testGaugeFamily("zz_metric", "last", "pod-a", 1),
+		testGaugeFamily("aa_metric", "first", "", 2),
+	)
+
+	tests := []struct {
+		name        string
+		contentType string
+		body        []byte
+		wantNames   []string
+		wantErr     string
+	}{
+		{
+			name:        "protobuf as returned by the kubelet",
+			contentType: kubeletProtoContentType,
+			body:        protoBody,
+			wantNames:   []string{"aa_metric", "zz_metric"},
+		},
+		{
+			name:        "protobuf without escaping parameter",
+			contentType: string(expfmt.NewFormat(expfmt.TypeProtoDelim)),
+			body:        protoBody,
+			wantNames:   []string{"aa_metric", "zz_metric"},
+		},
+		{
+			name:        "text format",
+			contentType: kubeletTextContentType,
+			body:        textBody,
+			wantNames:   []string{"aa_metric", "zz_metric"},
+		},
+		{
+			name:        "missing content type falls back to text",
+			contentType: "",
+			body:        textBody,
+			wantNames:   []string{"aa_metric", "zz_metric"},
+		},
+		{
+			name:        "empty protobuf body",
+			contentType: kubeletProtoContentType,
+			body:        nil,
+			wantNames:   []string{},
+		},
+		{
+			name:        "text body with protobuf content type fails",
+			contentType: kubeletProtoContentType,
+			body:        textBody,
+			wantErr:     "reading protobuf format failed",
+		},
+		{
+			name:        "protobuf body with text content type fails",
+			contentType: kubeletTextContentType,
+			body:        protoBody,
+			wantErr:     "reading text format failed",
+		},
+		{
+			name:        "protobuf text encoding is unsupported",
+			contentType: protobufTextContentType,
+			body:        textBody,
+			wantErr:     "unsupported upstream metrics format",
+		},
+		{
+			name:        "protobuf compact-text encoding is unsupported",
+			contentType: protobufCompactTextContentType,
+			body:        textBody,
+			wantErr:     "unsupported upstream metrics format",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			header := http.Header{}
+			if tt.contentType != "" {
+				header.Set("Content-Type", tt.contentType)
+			}
+
+			fams, err := MetricsDecodeWithHeader(tt.body, header)
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			assert.NilError(t, err)
+
+			gotNames := []string{}
+			for _, fam := range fams {
+				gotNames = append(gotNames, fam.GetName())
+			}
+			assert.DeepEqual(t, gotNames, tt.wantNames)
+
+			// check labels and values survived decoding
+			for _, fam := range fams {
+				if fam.GetName() != "zz_metric" {
+					continue
+				}
+				assert.Equal(t, len(fam.Metric), 1)
+				assert.Equal(t, len(fam.Metric[0].Label), 1)
+				assert.Equal(t, fam.Metric[0].Label[0].GetName(), "pod")
+				assert.Equal(t, fam.Metric[0].Label[0].GetValue(), "pod-a")
+				assert.Equal(t, fam.Metric[0].GetGauge().GetValue(), float64(1))
+			}
+		})
+	}
+}
+
+func TestMetricsDecodeWithHeaderAcceptsUTF8Names(t *testing.T) {
+	const utf8Name = "metric.with.dots"
+	utf8Format := expfmt.Format(string(expfmt.NewFormat(expfmt.TypeProtoDelim)) + "; escaping=allow-utf-8")
+	body := encodeTestFamilies(t, utf8Format, testGaugeFamily(utf8Name, "help", "", 1))
+
+	tests := []struct {
+		name        string
+		contentType string
+	}{
+		{
+			name:        "allow-utf-8 escaping",
+			contentType: "application/vnd.google.protobuf; proto=io.prometheus.client.MetricFamily; encoding=delimited; escaping=allow-utf-8",
+		},
+		{
+			name:        "underscores escaping",
+			contentType: kubeletProtoContentType,
+		},
+		{
+			name:        "no escaping parameter",
+			contentType: string(expfmt.NewFormat(expfmt.TypeProtoDelim)),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			header := http.Header{}
+			header.Set("Content-Type", tt.contentType)
+
+			fams, err := MetricsDecodeWithHeader(body, header)
+			assert.NilError(t, err)
+			assert.Equal(t, len(fams), 1)
+			assert.Equal(t, fams[0].GetName(), utf8Name)
+		})
+	}
+}
+
+// TestMetricsDecodeEncodeFormatsAreIndependent verifies that the upstream (decode) format
+// and the client (encode) format can differ, e.g. a protobuf client scraping a text kubelet.
+func TestMetricsDecodeEncodeFormatsAreIndependent(t *testing.T) {
+	protoFormat := expfmt.NewFormat(expfmt.TypeProtoDelim)
+	textFormat := expfmt.NewFormat(expfmt.TypeTextPlain)
+
+	tests := []struct {
+		name         string
+		upstreamType string
+		upstream     expfmt.Format
+		client       expfmt.Format
+	}{
+		{name: "proto upstream, proto client", upstreamType: kubeletProtoContentType, upstream: protoFormat, client: protoFormat},
+		{name: "proto upstream, text client", upstreamType: kubeletProtoContentType, upstream: protoFormat, client: textFormat},
+		{name: "text upstream, proto client", upstreamType: kubeletTextContentType, upstream: textFormat, client: protoFormat},
+		{name: "text upstream, text client", upstreamType: kubeletTextContentType, upstream: textFormat, client: textFormat},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := encodeTestFamilies(t, tt.upstream, testGaugeFamily("some_metric", "help", "pod-a", 42))
+
+			header := http.Header{}
+			header.Set("Content-Type", tt.upstreamType)
+			fams, err := MetricsDecodeWithHeader(body, header)
+			assert.NilError(t, err)
+
+			out, err := MetricsEncode(fams, tt.client)
+			assert.NilError(t, err)
+
+			// decode the output again using the format the client asked for
+			outHeader := http.Header{}
+			outHeader.Set("Content-Type", string(tt.client))
+			roundTripped, err := MetricsDecodeWithHeader(out, outHeader)
+			assert.NilError(t, err)
+			assert.Equal(t, len(roundTripped), 1)
+			assert.Equal(t, roundTripped[0].GetName(), "some_metric")
+			assert.Equal(t, roundTripped[0].Metric[0].GetGauge().GetValue(), float64(42))
+		})
+	}
+}
+
+// TestRewritePrometheusMetricsUsesUpstreamContentType runs kubelet responses through the proxy
+// rewrite path to verify the upstream Content-Type selects the decoder and the client Accept
+// header selects the output format. Pod-less metrics are used as they pass through the rewrite
+// without needing a host/virtual pod mapping.
+func TestRewritePrometheusMetricsUsesUpstreamContentType(t *testing.T) {
+	protoFormat := expfmt.NewFormat(expfmt.TypeProtoDelim)
+	textFormat := expfmt.NewFormat(expfmt.TypeTextPlain)
+
+	tests := []struct {
+		name         string
+		upstreamType string
+		upstream     expfmt.Format
+		accept       string
+		client       expfmt.Format
+		wantErr      string
+	}{
+		{name: "proto upstream, proto client", upstreamType: kubeletProtoContentType, upstream: protoFormat, accept: string(protoFormat), client: protoFormat},
+		{name: "proto upstream, text client", upstreamType: kubeletProtoContentType, upstream: protoFormat, accept: "text/plain", client: textFormat},
+		{name: "text upstream, proto client", upstreamType: kubeletTextContentType, upstream: textFormat, accept: string(protoFormat), client: protoFormat},
+		{name: "text upstream, text client", upstreamType: kubeletTextContentType, upstream: textFormat, accept: "text/plain", client: textFormat},
+		{name: "protobuf compact-text upstream fails", upstreamType: protobufCompactTextContentType, upstream: textFormat, accept: "text/plain", wantErr: "unsupported upstream metrics format"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := encodeTestFamilies(t, tt.upstream,
+				testGaugeFamily("zz_metric", "last", "", 1),
+				testGaugeFamily("aa_metric", "first", "", 2),
+			)
+
+			req := httptest.NewRequest(http.MethodGet, "/metrics/cadvisor", nil)
+			req.Header.Set("Accept", tt.accept)
+			respHeader := http.Header{}
+			respHeader.Set("Content-Type", tt.upstreamType)
+
+			out, err := rewritePrometheusMetrics(nil, req, respHeader, body)
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			assert.NilError(t, err)
+
+			outHeader := http.Header{}
+			outHeader.Set("Content-Type", string(tt.client))
+			fams, err := MetricsDecodeWithHeader(out, outHeader)
+			assert.NilError(t, err)
+			assert.Equal(t, len(fams), 2)
+			assert.Equal(t, fams[0].GetName(), "aa_metric")
+			assert.Equal(t, fams[0].Metric[0].GetGauge().GetValue(), float64(2))
+			assert.Equal(t, fams[1].GetName(), "zz_metric")
+			assert.Equal(t, fams[1].Metric[0].GetGauge().GetValue(), float64(1))
+		})
+	}
+}
+
+// TestRewritePrometheusMetricsRewritesLabels runs a delimited-protobuf kubelet response through
+// the rewrite path with a text client and verifies host pod/pvc labels are mapped to their virtual
+// names and metrics of pods unknown to the virtual cluster are dropped.
+func TestRewritePrometheusMetricsRewritesLabels(t *testing.T) {
+	translate.Default = translate.NewSingleNamespaceTranslator(testingutil.DefaultTestTargetNamespace)
+	vPod := types.NamespacedName{Namespace: "team", Name: "web"}
+	vPVC := types.NamespacedName{Namespace: "team", Name: "data"}
+	hostPod := translate.Default.HostName(nil, vPod.Name, vPod.Namespace)
+	hostPVC := translate.Default.HostName(nil, vPVC.Name, vPVC.Namespace)
+
+	hostMeta := func(host types.NamespacedName, virtual types.NamespacedName, kind string) metav1.ObjectMeta {
+		return metav1.ObjectMeta{
+			Namespace: host.Namespace,
+			Name:      host.Name,
+			Annotations: map[string]string{
+				translate.NameAnnotation:      virtual.Name,
+				translate.NamespaceAnnotation: virtual.Namespace,
+				translate.KindAnnotation:      corev1.SchemeGroupVersion.WithKind(kind).String(),
+			},
+		}
+	}
+	test := syncertesting.SyncTest{
+		InitialVirtualState: []runtime.Object{
+			&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: vPod.Namespace, Name: vPod.Name}},
+			&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: vPVC.Namespace, Name: vPVC.Name}},
+		},
+		InitialPhysicalState: []runtime.Object{
+			&corev1.Pod{ObjectMeta: hostMeta(hostPod, vPod, "Pod")},
+			&corev1.PersistentVolumeClaim{ObjectMeta: hostMeta(hostPVC, vPVC, "PersistentVolumeClaim")},
+		},
+	}
+	pClient, vClient, vConfig := test.Setup()
+	syncCtx := syncertesting.NewFakeRegisterContext(vConfig, pClient, vClient).ToSyncContext("rewrite-metrics")
+
+	labeledFamily := func(name string, labels map[string]string, value float64) *dto.MetricFamily {
+		fam := testGaugeFamily(name, "help", "", value)
+		for _, k := range []string{"namespace", "persistentvolumeclaim", "pod"} {
+			if v, ok := labels[k]; ok {
+				fam.Metric[0].Label = append(fam.Metric[0].Label, &dto.LabelPair{Name: ptr.To(k), Value: ptr.To(v)})
+			}
+		}
+		return fam
+	}
+	body := encodeTestFamilies(t, expfmt.NewFormat(expfmt.TypeProtoDelim),
+		labeledFamily("pod_metric", map[string]string{"namespace": hostPod.Namespace, "pod": hostPod.Name}, 1),
+		labeledFamily("pvc_metric", map[string]string{"namespace": hostPVC.Namespace, "persistentvolumeclaim": hostPVC.Name}, 2),
+		labeledFamily("unknown_pod_metric", map[string]string{"namespace": hostPod.Namespace, "pod": "not-a-vcluster-pod"}, 3),
+		labeledFamily("node_metric", nil, 4),
+	)
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics/resource", nil)
+	req.Header.Set("Accept", "text/plain")
+	respHeader := http.Header{}
+	respHeader.Set("Content-Type", kubeletProtoContentType)
+
+	out, err := rewritePrometheusMetrics(syncCtx, req, respHeader, body)
+	assert.NilError(t, err)
+
+	outHeader := http.Header{}
+	outHeader.Set("Content-Type", kubeletTextContentType)
+	fams, err := MetricsDecodeWithHeader(out, outHeader)
+	assert.NilError(t, err)
+
+	got := map[string]map[string]string{}
+	for _, fam := range fams {
+		labels := map[string]string{}
+		for _, l := range fam.Metric[0].Label {
+			labels[l.GetName()] = l.GetValue()
+		}
+		got[fam.GetName()] = labels
+	}
+	assert.DeepEqual(t, got, map[string]map[string]string{
+		"node_metric": {},
+		"pod_metric":  {"namespace": vPod.Namespace, "pod": vPod.Name},
+		"pvc_metric":  {"namespace": vPVC.Namespace, "persistentvolumeclaim": vPVC.Name},
+	})
 }
