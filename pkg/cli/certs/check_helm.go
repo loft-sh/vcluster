@@ -92,10 +92,18 @@ func Check(ctx context.Context, vClusterName string, globalFlags *flags.GlobalFl
 		}
 	}
 
+	return printCertificateInfos(certificateInfos, output, log)
+}
+
+func printCertificateInfos(certificateInfos []certs.Info, output string, log log.Logger) error {
 	if output == "json" {
+		if certificateInfos == nil {
+			certificateInfos = []certs.Info{}
+		}
+
 		bytes, err := json.MarshalIndent(certificateInfos, "", "    ")
 		if err != nil {
-			return fmt.Errorf("json marshal vClusters: %w", err)
+			return fmt.Errorf("json marshal certificates: %w", err)
 		}
 
 		log.WriteString(logrus.InfoLevel, string(bytes)+"\n")
