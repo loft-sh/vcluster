@@ -944,3 +944,112 @@ func otherVirtualObjectHostSecretWithKind(name, kind string) *corev1.Secret {
 	}
 	return secret
 }
+
+func TestReconcileReplacesRebasedCacheEntry(t *testing.T) {
+	translator := translate.NewSingleNamespaceTranslator(testingutil.DefaultTestTargetNamespace)
+	vKey := types.NamespacedName{Name: "a", Namespace: namespaceInVClusterA}
+	pKey := types.NamespacedName{Name: translator.HostName(nil, "a", namespaceInVClusterA).Name, Namespace: testingutil.DefaultTestTargetNamespace}
+
+	ctx := context.Background()
+	pClient := testingutil.NewFakeClient(scheme.Scheme, ownHostSecret(pKey.Name, "123", "datavalue1"))
+	vClient := testingutil.NewFakeClient(scheme.Scheme, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: vKey.Name, Namespace: vKey.Namespace, UID: "123"},
+		Data:       map[string][]byte{"datakey1": []byte("datavalue1")},
+	})
+	fakeContext := syncertesting.NewFakeRegisterContext(testingutil.NewFakeConfig(), pClient, vClient)
+	syncer, err := NewMockSyncer(fakeContext)
+	assert.NilError(t, err)
+
+	controller := &SyncController{
+		syncer:                 syncer,
+		genericSyncer:          syncer.Syncer(),
+		log:                    loghelper.New(syncer.Name()),
+		vEventRecorder:         &recordingEventRecorder{events: []string{}},
+		physicalClient:         pClient,
+		hostNameRequestLookup:  map[ctrl.Request]ctrl.Request{},
+		currentNamespace:       fakeContext.CurrentNamespace,
+		currentNamespaceClient: fakeContext.CurrentNamespaceClient,
+		mappings:               fakeContext.Mappings,
+		virtualClient:          vClient,
+		options:                &syncertypes.Options{},
+		objectCache:            synccontext.NewBidirectionalObjectCache(syncer.Resource(), syncer),
+		config:                 fakeContext.Config,
+	}
+
+	// a sync whose host write failed rebased the virtual entry: older data at the written resource version
+	vLive := &corev1.Secret{}
+	assert.NilError(t, vClient.Get(ctx, vKey, vLive))
+	rebased := vLive.DeepCopy()
+	rebased.Data = map[string][]byte{"datakey1": []byte("datavalue0")}
+	controller.objectCache.Virtual().Put(rebased)
+	pLive := &corev1.Secret{}
+	assert.NilError(t, pClient.Get(ctx, pKey, pLive))
+	controller.objectCache.Host().Put(pLive)
+
+	_, err = controller.Reconcile(ctx, ctrl.Request{NamespacedName: vKey})
+	assert.NilError(t, err)
+
+	got, ok := controller.objectCache.Virtual().Get(vKey)
+	assert.Assert(t, ok)
+	gotSecret, isSecret := got.(*corev1.Secret)
+	assert.Assert(t, isSecret)
+	assert.DeepEqual(t, gotSecret.Data, vLive.Data)
+}
+
+func TestUpdateObjectCache(t *testing.T) {
+	secret := func(name, resourceVersion, state string) *corev1.Secret {
+		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+			Name:            name,
+			Namespace:       "test",
+			ResourceVersion: resourceVersion,
+			Labels:          map[string]string{"state": state},
+		}}
+	}
+
+	tests := []struct {
+		name      string
+		oldRV     string
+		cachedRV  string
+		liveRV    string
+		wantState string
+	}{
+		{name: "same resource version replaces a rebased entry", oldRV: "5", cachedRV: "5", liveRV: "5", wantState: "live"},
+		{name: "newer resource version replaces the entry", oldRV: "5", cachedRV: "5", liveRV: "6", wantState: "live"},
+		{name: "older resource version keeps the entry", oldRV: "6", cachedRV: "6", liveRV: "5", wantState: "cached"},
+		{name: "entry written during the reconcile is kept", oldRV: "5", cachedRV: "7", liveRV: "5", wantState: "cached"},
+		{name: "entry deleted during the reconcile is not added back", oldRV: "5", liveRV: "5"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			controller := &SyncController{objectCache: synccontext.NewBidirectionalObjectCache(&corev1.Secret{}, nil)}
+			sides := []struct {
+				name  string
+				cache *synccontext.ObjectCache
+			}{
+				{name: "virtual", cache: controller.objectCache.Virtual()},
+				{name: "host", cache: controller.objectCache.Host()},
+			}
+			if tc.cachedRV != "" {
+				for _, side := range sides {
+					side.cache.Put(secret(side.name, tc.cachedRV, "cached"))
+				}
+			}
+
+			controller.updateObjectCache(
+				secret("virtual", tc.oldRV, "old"), secret("virtual", tc.liveRV, "live"),
+				secret("host", tc.oldRV, "old"), secret("host", tc.liveRV, "live"),
+			)
+
+			for _, side := range sides {
+				got, ok := side.cache.Get(types.NamespacedName{Name: side.name, Namespace: "test"})
+				if tc.wantState == "" {
+					assert.Assert(t, !ok, side.name)
+					continue
+				}
+				assert.Assert(t, ok, side.name)
+				assert.Equal(t, got.GetLabels()["state"], tc.wantState, side.name)
+			}
+		})
+	}
+}
