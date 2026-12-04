@@ -53,6 +53,7 @@ func suiteCommonVCluster() {
 			test_core.K8sDefaultEndpointSpec()
 			test_core.NodeSyncLabelSelectorSpec()
 			test_core.ServiceBasicSyncSpec()
+			test_core.SnapshotRequestLabelSyncSpec()
 			coredns.CoreDNSSpec()
 			metrics.SyncerMetricsSpec()
 			webhook.AdmissionWebhookSpec()

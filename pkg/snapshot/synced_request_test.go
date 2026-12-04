@@ -220,3 +220,74 @@ func TestCancelPreviousRequests_IgnoresSyncedRequests(t *testing.T) {
 		t.Errorf("synced ConfigMap phase = %s, want it untouched", got)
 	}
 }
+
+func TestCancelPreviousRequests_DoesNotCancelSyncedRequests(t *testing.T) {
+	forged := syncedFromVirtual(newRequestConfigMap(t, "forged", testSnapshotURL, snapshotapi.RequestPhaseNotStarted, metav1.NewTime(time.Now().Add(-time.Hour))))
+	r, fakeClient := hostModeReconciler(t, forged)
+
+	current := &snapshotapi.Request{
+		RequestMetadata: snapshotapi.RequestMetadata{Name: testRequestName, CreationTimestamp: metav1.Now()},
+		Spec:            snapshotapi.RequestSpec{URL: testSnapshotURL},
+		Status:          snapshotapi.RequestStatus{Phase: snapshotapi.RequestPhaseNotStarted},
+	}
+	canContinue, err := r.cancelPreviousRequests(context.Background(), current)
+	if err != nil {
+		t.Fatalf("cancelPreviousRequests returned error: %v", err)
+	}
+	if !canContinue {
+		t.Error("a synced ConfigMap must not hold back a snapshot request")
+	}
+	if got := phaseOf(t, context.Background(), fakeClient, "forged"); got != snapshotapi.RequestPhaseNotStarted {
+		t.Errorf("synced ConfigMap phase = %s, want it untouched", got)
+	}
+}
+
+func TestGetOngoingSnapshotRequestsResourceNames_SkipsSyncedRequests(t *testing.T) {
+	const requestNamespace = "kube-system"
+	genuine := newRequestConfigMap(t, testRequestName, testSnapshotURL, snapshotapi.RequestPhaseNotStarted, metav1.Now())
+	genuine.Namespace = requestNamespace
+	forged := syncedFromVirtual(newRequestConfigMap(t, "forged", testSnapshotURL, snapshotapi.RequestPhaseNotStarted, metav1.Now()))
+	forged.Namespace = requestNamespace
+	genuineSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:      testRequestName,
+		Namespace: requestNamespace,
+		Labels:    map[string]string{snapshotapi.SnapshotRequestLabel: ""},
+	}}
+	forgedSecret := syncedFromVirtual(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:      "forged",
+		Namespace: requestNamespace,
+		Labels:    map[string]string{snapshotapi.SnapshotRequestLabel: ""},
+	}})
+
+	base, _ := hostModeBase(t, snapshotReconciler, ControllerFinalizer, snapshotapi.RequestKey, genuine, forged, genuineSecret, forgedSecret)
+	base.isHostMode = false
+	r := &Reconciler{reconcilerBase: base, vConfig: base.vConfig, logger: base.logger, eventRecorder: base.eventRecorder}
+
+	configMaps, secrets, err := r.getOngoingSnapshotRequestsResourceNames(context.Background())
+	if err != nil {
+		t.Fatalf("getOngoingSnapshotRequestsResourceNames returned error: %v", err)
+	}
+	want := []types.NamespacedName{{Namespace: requestNamespace, Name: testRequestName}}
+	if !slices.Equal(configMaps, want) {
+		t.Errorf("ongoing request ConfigMaps = %v, want only the genuine request %v", configMaps, want)
+	}
+	if !slices.Equal(secrets, want) {
+		t.Errorf("ongoing request Secrets = %v, want only the genuine request %v", secrets, want)
+	}
+}
+
+func TestIsSyncedFromVirtual_ObjectNameAnnotationOnly(t *testing.T) {
+	cm := newRequestConfigMap(t, testRequestName, testSnapshotURL, snapshotapi.RequestPhaseNotStarted, metav1.Now())
+	cm.Annotations = map[string]string{translate.NameAnnotation: "tenant-object"}
+	if !isSyncedFromVirtual(cm) {
+		t.Error("a ConfigMap with only the object-name annotation must count as a synced copy")
+	}
+}
+
+func TestIsSyncedFromVirtual_MarkerLabelOnly(t *testing.T) {
+	cm := newRequestConfigMap(t, testRequestName, testSnapshotURL, snapshotapi.RequestPhaseNotStarted, metav1.Now())
+	cm.Labels[translate.MarkerLabel] = testVClusterName
+	if !isSyncedFromVirtual(cm) {
+		t.Error("a ConfigMap with only the managed-by marker label must count as a synced copy")
+	}
+}
