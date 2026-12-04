@@ -61,12 +61,6 @@ func Check(ctx context.Context, vClusterName string, globalFlags *flags.GlobalFl
 
 	reader, writer := io.Pipe()
 	go func() {
-		defer func() {
-			if err := writer.Close(); err != nil {
-				fmt.Printf("closing writer: %v\n", err)
-			}
-		}()
-
 		err := podhelper.ExecStream(ctx, kubeConfig, &podhelper.ExecStreamOptions{
 			Pod:       targetPod.Name,
 			Namespace: vCluster.Namespace,
@@ -75,10 +69,11 @@ func Check(ctx context.Context, vClusterName string, globalFlags *flags.GlobalFl
 			Stdout:    writer,
 			Stderr:    os.Stdout,
 		})
-		if err != nil {
-			fmt.Printf("executing %q in syncer pod: %v\n", "certs check", err)
-			return
-		}
+
+		// Hand the exec error to the reader so a failed exec fails the command
+		// instead of printing an empty result. A nil error closes the pipe
+		// normally and the decoder below sees io.EOF.
+		_ = writer.CloseWithError(err)
 	}()
 
 	var certificateInfos []certs.Info
@@ -88,7 +83,7 @@ func Check(ctx context.Context, vClusterName string, globalFlags *flags.GlobalFl
 			if err == io.EOF {
 				break
 			}
-			return fmt.Errorf("decoding: %w", err)
+			return fmt.Errorf("reading certificates from syncer pod: %w", err)
 		}
 	}
 
