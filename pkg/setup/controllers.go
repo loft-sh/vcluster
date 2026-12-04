@@ -162,6 +162,12 @@ func StartControllers(controllerContext *synccontext.ControllerContext, syncers 
 }
 
 func ApplyCoreDNS(controllerContext *synccontext.ControllerContext) {
+	// vCluster owns kube-system/coredns only while it deploys CoreDNS itself. Otherwise a
+	// Deployment of that name is the user's own CoreDNS and must not be replaced below.
+	if !controllerContext.Config.ControlPlane.CoreDNS.Enabled {
+		return
+	}
+
 	_ = wait.ExponentialBackoffWithContext(controllerContext.Context, wait.Backoff{Duration: time.Second, Factor: 1.5, Cap: time.Minute, Steps: math.MaxInt32}, func(ctx context.Context) (bool, error) {
 		// liveDeployment stays nil if there is no coredns deployment yet
 		var liveDeployment *appsv1.Deployment
