@@ -1,11 +1,15 @@
 package filters
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/loft-sh/vcluster/pkg/scheme"
+	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/common/expfmt"
+	"gotest.tools/v3/assert"
 	"k8s.io/apimachinery/pkg/runtime/serializer"
 )
 
@@ -471,5 +475,177 @@ func TestHasDotSegment(t *testing.T) {
 		if got := hasDotSegment(tt.path); got != tt.want {
 			t.Fatalf("hasDotSegment(%q) = %v, want %v", tt.path, got, tt.want)
 		}
+	}
+}
+
+const (
+	kubeletProtoContentType = "application/vnd.google.protobuf; proto=io.prometheus.client.MetricFamily; encoding=delimited; escaping=underscores"
+	kubeletTextContentType  = "text/plain; version=0.0.4; charset=utf-8"
+)
+
+func testGaugeFamily(name, help, pod string, value float64) *dto.MetricFamily {
+	metricType := dto.MetricType_GAUGE
+	metric := &dto.Metric{Gauge: &dto.Gauge{Value: &value}}
+	if pod != "" {
+		podLabel, podValue := "pod", pod
+		metric.Label = []*dto.LabelPair{{Name: &podLabel, Value: &podValue}}
+	}
+
+	return &dto.MetricFamily{
+		Name:   &name,
+		Help:   &help,
+		Type:   &metricType,
+		Metric: []*dto.Metric{metric},
+	}
+}
+
+func encodeTestFamilies(t *testing.T, format expfmt.Format, fams ...*dto.MetricFamily) []byte {
+	t.Helper()
+
+	buf := &bytes.Buffer{}
+	encoder := expfmt.NewEncoder(buf, format)
+	for _, fam := range fams {
+		assert.NilError(t, encoder.Encode(fam), "encode family %s", fam.GetName())
+	}
+
+	return buf.Bytes()
+}
+
+func TestMetricsDecodeWithHeader(t *testing.T) {
+	// deliberately unsorted so we verify that both formats are sorted alphabetically
+	protoBody := encodeTestFamilies(t, expfmt.NewFormat(expfmt.TypeProtoDelim),
+		testGaugeFamily("zz_metric", "last", "pod-a", 1),
+		testGaugeFamily("aa_metric", "first", "", 2),
+	)
+	textBody := encodeTestFamilies(t, expfmt.NewFormat(expfmt.TypeTextPlain),
+		testGaugeFamily("zz_metric", "last", "pod-a", 1),
+		testGaugeFamily("aa_metric", "first", "", 2),
+	)
+
+	tests := []struct {
+		name        string
+		contentType string
+		body        []byte
+		wantNames   []string
+		wantErr     string
+	}{
+		{
+			name:        "protobuf as returned by the kubelet",
+			contentType: kubeletProtoContentType,
+			body:        protoBody,
+			wantNames:   []string{"aa_metric", "zz_metric"},
+		},
+		{
+			name:        "protobuf without escaping parameter",
+			contentType: string(expfmt.NewFormat(expfmt.TypeProtoDelim)),
+			body:        protoBody,
+			wantNames:   []string{"aa_metric", "zz_metric"},
+		},
+		{
+			name:        "text format",
+			contentType: kubeletTextContentType,
+			body:        textBody,
+			wantNames:   []string{"aa_metric", "zz_metric"},
+		},
+		{
+			name:        "missing content type falls back to text",
+			contentType: "",
+			body:        textBody,
+			wantNames:   []string{"aa_metric", "zz_metric"},
+		},
+		{
+			name:        "empty protobuf body",
+			contentType: kubeletProtoContentType,
+			body:        nil,
+			wantNames:   []string{},
+		},
+		{
+			name:        "text body with protobuf content type fails",
+			contentType: kubeletProtoContentType,
+			body:        textBody,
+			wantErr:     "reading protobuf format failed",
+		},
+		{
+			name:        "protobuf body with text content type fails",
+			contentType: kubeletTextContentType,
+			body:        protoBody,
+			wantErr:     "reading text format failed",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			header := http.Header{}
+			if tt.contentType != "" {
+				header.Set("Content-Type", tt.contentType)
+			}
+
+			fams, err := MetricsDecodeWithHeader(tt.body, header)
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			assert.NilError(t, err)
+
+			gotNames := []string{}
+			for _, fam := range fams {
+				gotNames = append(gotNames, fam.GetName())
+			}
+			assert.DeepEqual(t, gotNames, tt.wantNames)
+
+			// check labels and values survived decoding
+			for _, fam := range fams {
+				if fam.GetName() != "zz_metric" {
+					continue
+				}
+				assert.Equal(t, len(fam.Metric), 1)
+				assert.Equal(t, len(fam.Metric[0].Label), 1)
+				assert.Equal(t, fam.Metric[0].Label[0].GetName(), "pod")
+				assert.Equal(t, fam.Metric[0].Label[0].GetValue(), "pod-a")
+				assert.Equal(t, fam.Metric[0].GetGauge().GetValue(), float64(1))
+			}
+		})
+	}
+}
+
+// TestMetricsDecodeEncodeFormatsAreIndependent verifies that the upstream (decode) format
+// and the client (encode) format can differ, e.g. a protobuf client scraping a text kubelet.
+func TestMetricsDecodeEncodeFormatsAreIndependent(t *testing.T) {
+	protoFormat := expfmt.NewFormat(expfmt.TypeProtoDelim)
+	textFormat := expfmt.NewFormat(expfmt.TypeTextPlain)
+
+	tests := []struct {
+		name         string
+		upstreamType string
+		upstream     expfmt.Format
+		client       expfmt.Format
+	}{
+		{name: "proto upstream, proto client", upstreamType: kubeletProtoContentType, upstream: protoFormat, client: protoFormat},
+		{name: "proto upstream, text client", upstreamType: kubeletProtoContentType, upstream: protoFormat, client: textFormat},
+		{name: "text upstream, proto client", upstreamType: kubeletTextContentType, upstream: textFormat, client: protoFormat},
+		{name: "text upstream, text client", upstreamType: kubeletTextContentType, upstream: textFormat, client: textFormat},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := encodeTestFamilies(t, tt.upstream, testGaugeFamily("some_metric", "help", "pod-a", 42))
+
+			header := http.Header{}
+			header.Set("Content-Type", tt.upstreamType)
+			fams, err := MetricsDecodeWithHeader(body, header)
+			assert.NilError(t, err)
+
+			out, err := MetricsEncode(fams, tt.client)
+			assert.NilError(t, err)
+
+			// decode the output again using the format the client asked for
+			outHeader := http.Header{}
+			outHeader.Set("Content-Type", string(tt.client))
+			roundTripped, err := MetricsDecodeWithHeader(out, outHeader)
+			assert.NilError(t, err)
+			assert.Equal(t, len(roundTripped), 1)
+			assert.Equal(t, roundTripped[0].GetName(), "some_metric")
+			assert.Equal(t, roundTripped[0].Metric[0].GetGauge().GetValue(), float64(42))
+		})
 	}
 }
