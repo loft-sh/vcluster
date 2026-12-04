@@ -319,7 +319,7 @@ func (p *serverProxy) rewriteNodeMetricsList(data []byte) {
 		// is node found?
 		vNode, ok := virtualNodeMap[nodeMetric.Name]
 		if !ok {
-			requestpkg.FailWithStatus(p.responseWriter, p.request, http.StatusNotFound, err)
+			requestpkg.FailWithStatus(p.responseWriter, p.request, http.StatusNotFound, fmt.Errorf("node %q not found", nodeMetric.Name))
 			return
 		}
 

@@ -22,8 +22,21 @@ func SucceedWithStatus(w http.ResponseWriter) {
 	_, _ = w.Write(bytes)
 }
 
+// errorMessage renders err for a log line or a response body. A nil error falls
+// back to the status text for code, so reporting a failure without an error
+// value cannot panic the request handler.
+func errorMessage(code int32, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	if text := http.StatusText(int(code)); text != "" {
+		return text
+	}
+	return "unknown error"
+}
+
 func FailWithStatus(w http.ResponseWriter, req *http.Request, code int32, err error) {
-	klog.V(3).Info(req.URL.Path + ": " + err.Error())
+	klog.V(3).Info(req.URL.Path + ": " + errorMessage(code, err))
 
 	reason := metav1.StatusReasonUnknown
 	switch code {
@@ -65,7 +78,7 @@ func NewErrorRequestStatus(code int32, reason metav1.StatusReason, err error) *m
 			APIVersion: "v1",
 		},
 		Status:  metav1.StatusFailure,
-		Message: err.Error(),
+		Message: errorMessage(code, err),
 		Reason:  reason,
 		Code:    code,
 	}
