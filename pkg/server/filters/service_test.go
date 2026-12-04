@@ -182,15 +182,37 @@ func (c *cancelingHostServiceClient) Delete(ctx context.Context, obj client.Obje
 	return c.Client.Delete(ctx, obj, opts...)
 }
 
-type cancelAwareVirtualServiceClient struct {
+type failingVirtualServiceClient struct {
 	client.Client
+	err       error
+	getCtxErr error
 }
 
-func (c *cancelAwareVirtualServiceClient) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
-	if err := ctx.Err(); err != nil {
+func (c *failingVirtualServiceClient) Patch(_ context.Context, _ client.Object, _ client.Patch, _ ...client.PatchOption) error {
+	return c.err
+}
+
+func (c *failingVirtualServiceClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	c.getCtxErr = ctx.Err()
+	return c.Client.Get(ctx, key, obj, opts...)
+}
+
+type persistThenFailVirtualServiceClient struct {
+	client.Client
+	err       error
+	getCtxErr error
+}
+
+func (c *persistThenFailVirtualServiceClient) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+	if err := c.Client.Patch(context.WithoutCancel(ctx), obj, patch, opts...); err != nil {
 		return err
 	}
-	return c.Client.Patch(ctx, obj, patch, opts...)
+	return c.err
+}
+
+func (c *persistThenFailVirtualServiceClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	c.getCtxErr = ctx.Err()
+	return c.Client.Get(ctx, key, obj, opts...)
 }
 
 type virtualManagerWithConfig struct {
@@ -383,7 +405,7 @@ spec:
 	assert.Equal(t, virtualService.Spec.Ports[0].NodePort, int32(30080))
 }
 
-func TestCreateServiceApplyCleansUpHostServiceAfterCancel(t *testing.T) {
+func TestCreateServiceApplyCleansUpHostServiceAfterDefinitiveFailure(t *testing.T) {
 	translate.Default = translate.NewSingleNamespaceTranslator(testingutil.DefaultTestTargetNamespace)
 
 	vName := types.NamespacedName{Namespace: "team", Name: "web"}
@@ -394,7 +416,43 @@ func TestCreateServiceApplyCleansUpHostServiceAfterCancel(t *testing.T) {
 	requestCtx, cancel := context.WithCancel(context.Background())
 	hostClient := &cancelingHostServiceClient{Client: pClient, cancel: cancel}
 	syncCtx.HostClient = hostClient
-	syncCtx.VirtualClient = &cancelAwareVirtualServiceClient{Client: vClient}
+	virtualClient := &failingVirtualServiceClient{Client: vClient, err: kerrors.NewBadRequest("invalid apply")}
+	syncCtx.VirtualClient = virtualClient
+
+	applyBody := []byte(`apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  type: NodePort
+  ports:
+  - port: 80
+`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/namespaces/team/services/web?fieldManager=helm", bytes.NewReader(applyBody)).WithContext(requestCtx)
+	_, err := createServiceApply(syncCtx, req, encoding.NewDecoder(scheme.Scheme, false), vName.Namespace, vName.Name, &metav1.PatchOptions{FieldManager: "helm"})
+	assert.Assert(t, kerrors.IsBadRequest(err), "expected bad request, got %v", err)
+	assert.NilError(t, virtualClient.getCtxErr)
+	assert.Assert(t, hostClient.deleteCalled)
+	assert.NilError(t, hostClient.deleteCtxErr)
+
+	hostService := &corev1.Service{}
+	err = pClient.Get(t.Context(), hostName, hostService)
+	assert.Assert(t, kerrors.IsNotFound(err), "expected host service cleanup, got %v", err)
+}
+
+func TestCreateServiceApplyKeepsHostServiceAfterCommittedCancel(t *testing.T) {
+	translate.Default = translate.NewSingleNamespaceTranslator(testingutil.DefaultTestTargetNamespace)
+
+	vName := types.NamespacedName{Namespace: "team", Name: "web"}
+	hostName := translate.Default.HostName(nil, vName.Name, vName.Namespace)
+	test := syncertesting.SyncTest{}
+	pClient, vClient, vConfig := test.Setup()
+	syncCtx := syncertesting.NewFakeRegisterContext(vConfig, pClient, vClient).ToSyncContext("apply-create-service")
+	requestCtx, cancel := context.WithCancel(context.Background())
+	hostClient := &cancelingHostServiceClient{Client: pClient, cancel: cancel}
+	syncCtx.HostClient = hostClient
+	virtualClient := &persistThenFailVirtualServiceClient{Client: vClient, err: context.Canceled}
+	syncCtx.VirtualClient = virtualClient
 
 	applyBody := []byte(`apiVersion: v1
 kind: Service
@@ -408,10 +466,12 @@ spec:
 	req := httptest.NewRequest(http.MethodPatch, "/api/v1/namespaces/team/services/web?fieldManager=helm", bytes.NewReader(applyBody)).WithContext(requestCtx)
 	_, err := createServiceApply(syncCtx, req, encoding.NewDecoder(scheme.Scheme, false), vName.Namespace, vName.Name, &metav1.PatchOptions{FieldManager: "helm"})
 	assert.ErrorIs(t, err, context.Canceled)
-	assert.Assert(t, hostClient.deleteCalled)
-	assert.NilError(t, hostClient.deleteCtxErr)
+	assert.NilError(t, virtualClient.getCtxErr)
+	assert.Assert(t, !hostClient.deleteCalled)
 
 	hostService := &corev1.Service{}
-	err = pClient.Get(t.Context(), hostName, hostService)
-	assert.Assert(t, kerrors.IsNotFound(err), "expected host service cleanup, got %v", err)
+	assert.NilError(t, pClient.Get(t.Context(), hostName, hostService))
+	assert.Equal(t, hostService.Spec.ClusterIP, "10.96.1.10")
+	virtualService := &corev1.Service{}
+	assert.NilError(t, vClient.Get(t.Context(), vName, virtualService))
 }

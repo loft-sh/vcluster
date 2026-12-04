@@ -278,24 +278,37 @@ func createServiceApply(ctx *synccontext.SyncContext, req *http.Request, decoder
 
 	rawObj, err = addAllocatedServiceFields(rawObj, newService)
 	if err != nil {
-		deleteHostServiceAfterRequestFailure(req.Context(), ctx.HostClient, newService)
+		deleteHostServiceIfVirtualServiceAbsent(req.Context(), ctx.VirtualClient, ctx.HostClient, newService, client.ObjectKey{Namespace: vService.Namespace, Name: vService.Name})
 		return nil, err
 	}
 
 	patchedService := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: vService.Namespace, Name: vService.Name}}
 	err = ctx.VirtualClient.Patch(req.Context(), patchedService, client.RawPatch(types.ApplyPatchType, rawObj), &client.PatchOptions{Raw: options.DeepCopy()})
 	if err != nil {
-		deleteHostServiceAfterRequestFailure(req.Context(), ctx.HostClient, newService)
+		deleteHostServiceIfVirtualServiceAbsent(req.Context(), ctx.VirtualClient, ctx.HostClient, newService, client.ObjectKey{Namespace: vService.Namespace, Name: vService.Name})
 		return nil, err
 	}
 
 	return patchedService, nil
 }
 
-func deleteHostServiceAfterRequestFailure(requestCtx context.Context, hostClient client.Client, service *corev1.Service) {
+func deleteHostServiceIfVirtualServiceAbsent(requestCtx context.Context, virtualClient, hostClient client.Client, hostService *corev1.Service, virtualKey client.ObjectKey) {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(requestCtx), 10*time.Second)
 	defer cancel()
-	_ = hostClient.Delete(cleanupCtx, service)
+
+	// A patch error can mean the virtual apiserver stored the service but the response
+	// was lost. Only remove the host allocation if the virtual service is definitely absent.
+	virtualService := &corev1.Service{}
+	err := virtualClient.Get(cleanupCtx, virtualKey, virtualService)
+	if err == nil {
+		return
+	}
+	if !kerrors.IsNotFound(err) {
+		klog.Infof("Not deleting host service %s/%s because virtual service %s/%s state is unknown: %v", hostService.Namespace, hostService.Name, virtualKey.Namespace, virtualKey.Name, err)
+		return
+	}
+
+	_ = hostClient.Delete(cleanupCtx, hostService)
 }
 
 func addAllocatedServiceFields(rawObj []byte, newService *corev1.Service) ([]byte, error) {
