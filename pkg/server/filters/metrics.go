@@ -504,13 +504,13 @@ func rewritePods(ctx *synccontext.SyncContext, data []byte) ([]byte, error) {
 
 func MetricsDecode(data []byte) ([]*dto.MetricFamily, error) {
 	parser := expfmt.NewTextParser(model.UTF8Validation)
-	metricFamilies, err := parser.TextToMetricFamilies(strings.NewReader(string(data)))
+	metricFamilies, err := parser.TextToMetricFamilies(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("reading text format failed: %w", err)
 	}
 
 	// sort metrics alphabetically
-	metricFamiliesArr := []*dto.MetricFamily{}
+	metricFamiliesArr := make([]*dto.MetricFamily, 0, len(metricFamilies))
 	for k, fam := range metricFamilies {
 		name := k
 		if fam.Name == nil {
@@ -550,21 +550,23 @@ func MetricsRewrite(ctx *synccontext.SyncContext, metricsFamilies []*dto.MetricF
 		for _, m := range fam.Metric {
 			var (
 				pod                   string
-				persistentColumeClaim string
-				namespace             string
+				persistentVolumeClaim string
+				hostNamespace         string
+				virtualNamespace      string
 			)
 			for _, l := range m.Label {
-				if l.GetName() == "pod" {
+				switch l.GetName() {
+				case "pod":
 					pod = l.GetValue()
-				} else if l.GetName() == "namespace" {
-					namespace = l.GetValue()
-				} else if l.GetName() == "persistentvolumeclaim" {
-					persistentColumeClaim = l.GetValue()
+				case "namespace":
+					hostNamespace = l.GetValue()
+				case "persistentvolumeclaim":
+					persistentVolumeClaim = l.GetValue()
 				}
 			}
 
-			// Add metrics that are pod and namespace independent
-			if persistentColumeClaim == "" && pod == "" {
+			// Add metrics that are pod and PVC independent
+			if persistentVolumeClaim == "" && pod == "" {
 				newMetrics = append(newMetrics, m)
 				continue
 			}
@@ -572,37 +574,45 @@ func MetricsRewrite(ctx *synccontext.SyncContext, metricsFamilies []*dto.MetricF
 			// rewrite pod
 			if pod != "" {
 				// search if we can find the pod by name in the virtual cluster
-				name := mappings.HostToVirtual(ctx, pod, namespace, nil, mappings.Pods())
-				if name.Name == "" {
+				podName := mappings.HostToVirtual(ctx, pod, hostNamespace, nil, mappings.Pods())
+				if podName.Name == "" {
 					continue
 				}
 
-				pod = name.Name
-				namespace = name.Namespace
+				pod = podName.Name
+				virtualNamespace = podName.Namespace
 			}
 
 			// rewrite persistentvolumeclaim
-			if persistentColumeClaim != "" {
-				// search if we can find the pvc by name in the virtual cluster
-				pvcName := mappings.HostToVirtual(ctx, persistentColumeClaim, namespace, nil, mappings.PersistentVolumeClaims())
+			if persistentVolumeClaim != "" {
+				// search if we can find the pvc by name in the virtual cluster using the host namespace
+				pvcName := mappings.HostToVirtual(ctx, persistentVolumeClaim, hostNamespace, nil, mappings.PersistentVolumeClaims())
 				if pvcName.Name == "" {
 					continue
 				}
 
-				persistentColumeClaim = pvcName.Name
-				namespace = pvcName.Namespace
+				// drop metrics whose pod and PVC resolve to different virtual namespaces
+				if pod != "" && pvcName.Namespace != virtualNamespace {
+					continue
+				}
+
+				persistentVolumeClaim = pvcName.Name
+				virtualNamespace = pvcName.Namespace
 			}
 
 			// exchange label values
 			for _, l := range m.Label {
-				if l.GetName() == "pod" {
-					l.Value = &pod
-				}
-				if l.GetName() == "namespace" {
-					l.Value = &namespace
-				}
-				if l.GetName() == "persistentvolumeclaim" {
-					l.Value = &persistentColumeClaim
+				switch l.GetName() {
+				case "pod":
+					if pod != "" {
+						l.Value = &pod
+					}
+				case "namespace":
+					l.Value = &virtualNamespace
+				case "persistentvolumeclaim":
+					if persistentVolumeClaim != "" {
+						l.Value = &persistentVolumeClaim
+					}
 				}
 			}
 
@@ -678,6 +688,7 @@ func ExecuteRequest(req *http.Request, h http.Handler) (int, http.Header, []byte
 		if err != nil {
 			return 0, nil, nil, err
 		}
+		defer func() { _ = reader.Close() }()
 
 		responseBytes, err = io.ReadAll(reader)
 		if err != nil {
