@@ -1,12 +1,14 @@
 package filters
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"net/http"
+	"time"
 
 	"github.com/loft-sh/vcluster/pkg/controllers/resources/services"
 	"github.com/loft-sh/vcluster/pkg/mappings"
@@ -276,18 +278,24 @@ func createServiceApply(ctx *synccontext.SyncContext, req *http.Request, decoder
 
 	rawObj, err = addAllocatedServiceFields(rawObj, newService)
 	if err != nil {
-		_ = ctx.HostClient.Delete(req.Context(), newService)
+		deleteHostServiceAfterRequestFailure(req.Context(), ctx.HostClient, newService)
 		return nil, err
 	}
 
 	patchedService := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: vService.Namespace, Name: vService.Name}}
 	err = ctx.VirtualClient.Patch(req.Context(), patchedService, client.RawPatch(types.ApplyPatchType, rawObj), &client.PatchOptions{Raw: options.DeepCopy()})
 	if err != nil {
-		_ = ctx.HostClient.Delete(req.Context(), newService)
+		deleteHostServiceAfterRequestFailure(req.Context(), ctx.HostClient, newService)
 		return nil, err
 	}
 
 	return patchedService, nil
+}
+
+func deleteHostServiceAfterRequestFailure(requestCtx context.Context, hostClient client.Client, service *corev1.Service) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(requestCtx), 10*time.Second)
+	defer cancel()
+	_ = hostClient.Delete(cleanupCtx, service)
 }
 
 func addAllocatedServiceFields(rawObj []byte, newService *corev1.Service) ([]byte, error) {

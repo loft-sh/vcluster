@@ -161,6 +161,38 @@ func (c *trackingVirtualServiceClient) Delete(ctx context.Context, obj client.Ob
 	return c.Client.Delete(ctx, obj, opts...)
 }
 
+type cancelingHostServiceClient struct {
+	client.Client
+	cancel       context.CancelFunc
+	deleteCalled bool
+	deleteCtxErr error
+}
+
+func (c *cancelingHostServiceClient) Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error {
+	err := (&allocateHostServiceClient{Client: c.Client}).Create(ctx, obj, opts...)
+	if err == nil {
+		c.cancel()
+	}
+	return err
+}
+
+func (c *cancelingHostServiceClient) Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error {
+	c.deleteCalled = true
+	c.deleteCtxErr = ctx.Err()
+	return c.Client.Delete(ctx, obj, opts...)
+}
+
+type cancelAwareVirtualServiceClient struct {
+	client.Client
+}
+
+func (c *cancelAwareVirtualServiceClient) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return c.Client.Patch(ctx, obj, patch, opts...)
+}
+
 type virtualManagerWithConfig struct {
 	ctrl.Manager
 	config *rest.Config
@@ -349,4 +381,37 @@ spec:
 	assert.NilError(t, vClient.Get(t.Context(), vName, virtualService))
 	assert.DeepEqual(t, virtualService.Spec.ClusterIPs, []string{"10.96.1.10", "fd00::10"})
 	assert.Equal(t, virtualService.Spec.Ports[0].NodePort, int32(30080))
+}
+
+func TestCreateServiceApplyCleansUpHostServiceAfterCancel(t *testing.T) {
+	translate.Default = translate.NewSingleNamespaceTranslator(testingutil.DefaultTestTargetNamespace)
+
+	vName := types.NamespacedName{Namespace: "team", Name: "web"}
+	hostName := translate.Default.HostName(nil, vName.Name, vName.Namespace)
+	test := syncertesting.SyncTest{}
+	pClient, vClient, vConfig := test.Setup()
+	syncCtx := syncertesting.NewFakeRegisterContext(vConfig, pClient, vClient).ToSyncContext("apply-create-service")
+	requestCtx, cancel := context.WithCancel(context.Background())
+	hostClient := &cancelingHostServiceClient{Client: pClient, cancel: cancel}
+	syncCtx.HostClient = hostClient
+	syncCtx.VirtualClient = &cancelAwareVirtualServiceClient{Client: vClient}
+
+	applyBody := []byte(`apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  type: NodePort
+  ports:
+  - port: 80
+`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/namespaces/team/services/web?fieldManager=helm", bytes.NewReader(applyBody)).WithContext(requestCtx)
+	_, err := createServiceApply(syncCtx, req, encoding.NewDecoder(scheme.Scheme, false), vName.Namespace, vName.Name, &metav1.PatchOptions{FieldManager: "helm"})
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Assert(t, hostClient.deleteCalled)
+	assert.NilError(t, hostClient.deleteCtxErr)
+
+	hostService := &corev1.Service{}
+	err = pClient.Get(t.Context(), hostName, hostService)
+	assert.Assert(t, kerrors.IsNotFound(err), "expected host service cleanup, got %v", err)
 }
