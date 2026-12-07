@@ -1,18 +1,11 @@
 package docker
 
 import (
-	"os"
-	"path/filepath"
-
-	"github.com/docker/docker/pkg/homedir"
-
 	dockerconfig "github.com/docker/cli/cli/config"
 	"github.com/docker/cli/cli/config/configfile"
 	"github.com/docker/cli/cli/config/types"
 	"github.com/pkg/errors"
 )
-
-const dockerFileFolder = ".docker"
 
 // Config is the interface to interact with the docker config
 type Config interface {
@@ -57,10 +50,5 @@ func (c *config) Save() error {
 }
 
 func loadDockerConfig() (*configfile.ConfigFile, error) {
-	configDir := os.Getenv("DOCKER_CONFIG")
-	if configDir == "" {
-		configDir = filepath.Join(homedir.Get(), dockerFileFolder)
-	}
-
-	return dockerconfig.Load(configDir)
+	return dockerconfig.Load(dockerconfig.Dir())
 }

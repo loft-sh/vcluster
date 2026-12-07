@@ -5905,6 +5905,10 @@ func (in *StackTaskStatus) DeepCopyInto(out *StackTaskStatus) {
 		copy(*out, *in)
 	}
 	in.LastTransitionTime.DeepCopyInto(&out.LastTransitionTime)
+	if in.TimeoutAt != nil {
+		in, out := &in.TimeoutAt, &out.TimeoutAt
+		*out = (*in).DeepCopy()
+	}
 	return
 }
 
