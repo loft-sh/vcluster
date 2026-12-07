@@ -859,7 +859,9 @@ controlPlane:
       agent:
         # Enabled enables the konnectivity agent.
         enabled: true
-        # Replicas sets the number of replicas for the konnectivity agent.
+        # Kind sets the workload kind the konnectivity agent runs as. Deployment runs the number of agents set in replicas, DaemonSet runs one agent on every node. Defaults to Deployment. A konnectivity-agent DaemonSet in kube-system that vCluster did not create is left alone and keeps the agent a Deployment. Delete it and restart the control plane to run the agent as a DaemonSet.
+        kind: Deployment
+        # Replicas sets the number of replicas for the konnectivity agent. Only used when kind is Deployment.
         replicas: 1
         # Image sets the image for the konnectivity agent.
         image: ""
@@ -867,7 +869,7 @@ controlPlane:
         imagePullPolicy: ""
         # NodeSelector sets the node selector for the konnectivity agent.
         nodeSelector: {}
-        # Tolerations sets the tolerations for the konnectivity agent.
+        # Tolerations sets the tolerations for the konnectivity agent. If empty, a Deployment tolerates CriticalAddonsOnly and a DaemonSet tolerates every taint.
         tolerations: []
         # ExtraEnv sets the extra environment variables for the konnectivity agent.
         extraEnv: []

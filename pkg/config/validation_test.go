@@ -2528,6 +2528,58 @@ func TestValidateKubeOvnCloudControllerManager(t *testing.T) {
 	}
 }
 
+func TestValidateKonnectivityAgentKind(t *testing.T) {
+	testCases := []struct {
+		name     string
+		kind     config.KonnectivityAgentKind
+		checkErr func(t *testing.T, err error)
+	}{
+		{
+			name:     "Valid: no kind keeps the Deployment",
+			kind:     "",
+			checkErr: noErrExpected,
+		},
+		{
+			name:     "Valid: Deployment",
+			kind:     config.KonnectivityAgentKindDeployment,
+			checkErr: noErrExpected,
+		},
+		{
+			name:     "Valid: DaemonSet",
+			kind:     config.KonnectivityAgentKindDaemonSet,
+			checkErr: noErrExpected,
+		},
+		{
+			name:     "Invalid: kind is case sensitive",
+			kind:     "daemonset",
+			checkErr: expectErr(`controlPlane.advanced.konnectivity.agent.kind must be Deployment or DaemonSet, got "daemonset"`),
+		},
+		{
+			name:     "Invalid: unknown kind",
+			kind:     "StatefulSet",
+			checkErr: expectErr(`controlPlane.advanced.konnectivity.agent.kind must be Deployment or DaemonSet, got "StatefulSet"`),
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validatePrivatedNodesMode(&VirtualClusterConfig{
+				Config: config.Config{
+					PrivateNodes: config.PrivateNodes{Enabled: true},
+					ControlPlane: config.ControlPlane{
+						Advanced: config.ControlPlaneAdvanced{
+							Konnectivity: config.Konnectivity{
+								Agent: config.KonnectivityAgent{Enabled: true, Kind: tc.kind},
+							},
+						},
+					},
+				},
+			})
+			tc.checkErr(t, err)
+		})
+	}
+}
+
 func TestValidateCoreDNSAutoscaling(t *testing.T) {
 	const path = "controlPlane.coredns.deployment.autoscaling"
 
