@@ -796,11 +796,24 @@ type KonnectivityServer struct {
 	ExtraArgs []string `json:"extraArgs,omitempty"`
 }
 
+// KonnectivityAgentKind is the workload kind the konnectivity agent runs as.
+type KonnectivityAgentKind string
+
+const (
+	// KonnectivityAgentKindDeployment runs a fixed number of konnectivity agents.
+	KonnectivityAgentKindDeployment KonnectivityAgentKind = "Deployment"
+	// KonnectivityAgentKindDaemonSet runs one konnectivity agent on every node.
+	KonnectivityAgentKindDaemonSet KonnectivityAgentKind = "DaemonSet"
+)
+
 type KonnectivityAgent struct {
 	// Enabled defines if the konnectivity agent should be enabled.
 	Enabled bool `json:"enabled,omitempty"`
 
-	// Replicas is the number of replicas for the konnectivity agent.
+	// Kind sets the workload kind the konnectivity agent runs as. Deployment runs the number of agents set in replicas, DaemonSet runs one agent on every node. Defaults to Deployment. A konnectivity-agent DaemonSet in kube-system that vCluster did not create is left alone and keeps the agent a Deployment. Delete it and restart the control plane to run the agent as a DaemonSet.
+	Kind KonnectivityAgentKind `json:"kind,omitempty" jsonschema:"enum=Deployment,enum=DaemonSet"`
+
+	// Replicas is the number of replicas for the konnectivity agent. Only used when kind is Deployment.
 	Replicas int `json:"replicas,omitempty"`
 
 	// Image is the image for the konnectivity agent.
@@ -815,7 +828,7 @@ type KonnectivityAgent struct {
 	// PriorityClassName is the priority class name for the konnectivity agent.
 	PriorityClassName string `json:"priorityClassName,omitempty"`
 
-	// Tolerations is the tolerations for the konnectivity agent.
+	// Tolerations is the tolerations for the konnectivity agent. If empty, a Deployment tolerates CriticalAddonsOnly and a DaemonSet tolerates every taint.
 	Tolerations []interface{} `json:"tolerations,omitempty"`
 
 	// ExtraEnv is the extra environment variables for the konnectivity agent.

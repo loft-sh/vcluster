@@ -3161,9 +3161,17 @@
           "type": "boolean",
           "description": "Enabled defines if the konnectivity agent should be enabled."
         },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "Deployment",
+            "DaemonSet"
+          ],
+          "description": "Kind sets the workload kind the konnectivity agent runs as. Deployment runs the number of agents set in replicas, DaemonSet runs one agent on every node. Defaults to Deployment. A konnectivity-agent DaemonSet in kube-system that vCluster did not create is left alone and keeps the agent a Deployment. Delete it and restart the control plane to run the agent as a DaemonSet."
+        },
         "replicas": {
           "type": "integer",
-          "description": "Replicas is the number of replicas for the konnectivity agent."
+          "description": "Replicas is the number of replicas for the konnectivity agent. Only used when kind is Deployment."
         },
         "image": {
           "type": "string",
@@ -3187,7 +3195,7 @@
         "tolerations": {
           "items": true,
           "type": "array",
-          "description": "Tolerations is the tolerations for the konnectivity agent."
+          "description": "Tolerations is the tolerations for the konnectivity agent. If empty, a Deployment tolerates CriticalAddonsOnly and a DaemonSet tolerates every taint."
         },
         "extraEnv": {
           "items": true,

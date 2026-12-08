@@ -921,6 +921,15 @@ func isIn(crdName string, s ...string) bool {
 	return slices.Contains(s, crdName)
 }
 
+func validateKonnectivityAgent(agent config.KonnectivityAgent) error {
+	switch agent.Kind {
+	case "", config.KonnectivityAgentKindDeployment, config.KonnectivityAgentKindDaemonSet:
+		return nil
+	default:
+		return fmt.Errorf("controlPlane.advanced.konnectivity.agent.kind must be %s or %s, got %q", config.KonnectivityAgentKindDeployment, config.KonnectivityAgentKindDaemonSet, agent.Kind)
+	}
+}
+
 func validatePrivatedNodesMode(vConfig *VirtualClusterConfig) error {
 	if !vConfig.PrivateNodes.Enabled {
 		if vConfig.ControlPlane.Endpoint != "" {
@@ -942,6 +951,11 @@ func validatePrivatedNodesMode(vConfig *VirtualClusterConfig) error {
 		if err != nil {
 			return fmt.Errorf("invalid endpoint %s: %w", vConfig.ControlPlane.Endpoint, err)
 		}
+	}
+
+	// validate konnectivity agent
+	if err := validateKonnectivityAgent(vConfig.ControlPlane.Advanced.Konnectivity.Agent); err != nil {
+		return err
 	}
 
 	// validate kube-ovn integration: the VPC and the load balancer external subnet are needed for every
