@@ -22,6 +22,9 @@ var (
 	MarkerLabel          = "vcluster.loft.sh/managed-by"
 	ControllerLabel      = "vcluster.loft.sh/controlled-by"
 
+	// HelmOwnerLabel is the label Helm storage drivers select release records by (owner=helm)
+	HelmOwnerLabel = "owner"
+
 	LabelPrefix          = "vcluster.loft.sh/label"
 	NamespaceLabelPrefix = "vcluster.loft.sh/ns-label"
 

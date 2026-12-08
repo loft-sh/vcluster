@@ -1,6 +1,8 @@
 package translate
 
 import (
+	"encoding/json"
+	"fmt"
 	"maps"
 	"strings"
 
@@ -10,7 +12,12 @@ import (
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/yaml"
 )
+
+// CertManagerSecretTemplateAnnotation is read by the cert-manager ingress and gateway shims on the host, which copy its
+// labels and annotations onto the TLS Secret of the Certificate they create.
+const CertManagerSecretTemplateAnnotation = "cert-manager.io/secret-template"
 
 // hostOnlyLabels are labels that controllers in the control plane pod act on when they find them on
 // objects in the host namespace. The syncer never copies them from an object in the virtual cluster
@@ -319,6 +326,67 @@ func LabelsBidirectionalUpdateFunctionMaps(virtualOld, virtual, hostOld, host ma
 	}
 
 	return newVirtual, newHost
+}
+
+// DropHelmOwnerLabel removes the Helm owner label from the labels of a host object. Helm storage drivers on the
+// host read objects labelled owner=helm,name=<release> as revisions of that release, so a tenant must never be
+// able to put that label on a host object that Helm reads.
+func DropHelmOwnerLabel(hostLabels map[string]string) map[string]string {
+	if _, ok := hostLabels[HelmOwnerLabel]; !ok {
+		return hostLabels
+	}
+
+	hostLabels = maps.Clone(hostLabels)
+	delete(hostLabels, HelmOwnerLabel)
+	return hostLabels
+}
+
+// DropHelmOwnerLabelFromManagedHost removes the Helm owner label, like DropHelmOwnerLabel, but only from a host object
+// that vCluster created from a virtual object. Use it on update, to clean up host objects an older version synced with
+// the label. Imported host objects, such as Helm release records created on the host, have no marker label and keep
+// the owner label. A tenant can't add the marker label to them: it is one of the LabelsToTranslate, so a virtual label
+// with that key reaches the host under a translated key (see HostLabel).
+func DropHelmOwnerLabelFromManagedHost(hostLabels map[string]string) map[string]string {
+	if _, ok := hostLabels[MarkerLabel]; !ok {
+		return hostLabels
+	}
+
+	return DropHelmOwnerLabel(hostLabels)
+}
+
+// DropHelmOwnerLabelFromSecretTemplateAnnotation keeps the Helm owner label out of the cert-manager secret template
+// annotation of a host object, because the TLS Secret that cert-manager on the host creates from it would carry the
+// label (see DropHelmOwnerLabel). The template is always written back from what was parsed, so cert-manager reads
+// only what was checked here. A template that doesn't parse is removed, and the returned error says why.
+func DropHelmOwnerLabelFromSecretTemplateAnnotation(hostAnnotations map[string]string) (map[string]string, error) {
+	value, ok := hostAnnotations[CertManagerSecretTemplateAnnotation]
+	if !ok {
+		return hostAnnotations, nil
+	}
+
+	template := struct {
+		Annotations map[string]string `json:"annotations,omitempty"`
+		Labels      map[string]string `json:"labels,omitempty"`
+	}{}
+	err := yaml.UnmarshalStrict([]byte(value), &template)
+	if err == nil {
+		delete(template.Labels, HelmOwnerLabel)
+		var out []byte
+		out, err = json.Marshal(template)
+		if err == nil {
+			if string(out) == value {
+				return hostAnnotations, nil
+			}
+
+			hostAnnotations = maps.Clone(hostAnnotations)
+			hostAnnotations[CertManagerSecretTemplateAnnotation] = string(out)
+			return hostAnnotations, nil
+		}
+	}
+
+	hostAnnotations = maps.Clone(hostAnnotations)
+	delete(hostAnnotations, CertManagerSecretTemplateAnnotation)
+	return hostAnnotations, fmt.Errorf("removed annotation %s from host object, its value is not a valid secret template: %w", CertManagerSecretTemplateAnnotation, err)
 }
 
 func LabelsBidirectionalUpdate[T client.Object](event *synccontext.SyncEvent[T], excludedLabels ...string) (map[string]string, map[string]string) {
