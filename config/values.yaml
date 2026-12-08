@@ -453,6 +453,7 @@ controlPlane:
         extraArgs: []
       agent:
         enabled: true
+        kind: Deployment
         replicas: 1
         image: ""
         imagePullPolicy: ""
