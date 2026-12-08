@@ -40,6 +40,12 @@ func PrintData[T any](logger log.Logger, outputType string, headers []string, it
 	return err
 }
 
+// PrintRows prints rows that were already rendered as strings, either as a
+// table or as a JSON array of objects keyed by the headers.
+func PrintRows(logger log.Logger, outputType string, headers []string, rows [][]string) error {
+	return PrintData(logger, outputType, headers, rows, func(row []string) []string { return row })
+}
+
 func toValues[T any](items []T, getValues func(T) []string) [][]string {
 	values := make([][]string, len(items))
 	for i, item := range items {

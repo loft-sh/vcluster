@@ -7,7 +7,6 @@ import (
 
 	"github.com/loft-sh/api/v5/pkg/product"
 	"github.com/loft-sh/log"
-	"github.com/loft-sh/log/table"
 	"github.com/loft-sh/vcluster/cmd/vclusterctl/cmd/platform/set"
 	"github.com/loft-sh/vcluster/pkg/cli/flags"
 	"github.com/loft-sh/vcluster/pkg/platform"
@@ -18,6 +17,7 @@ import (
 // SecretsCmd holds the cmd flags
 type SecretsCmd struct {
 	*flags.GlobalFlags
+	Output      string
 	Project     []string
 	All         bool
 	AllProjects bool
@@ -52,6 +52,7 @@ vcluster platform list secrets --all-projects
 	c.Flags().StringArrayVarP(&cmd.Project, "project", "p", []string{}, "The project(s) to read project secrets from")
 	c.Flags().BoolVarP(&cmd.All, "all", "a", false, "Display project secrets. May be used with the --project flag to display a subset of project secrets")
 	c.Flags().BoolVar(&cmd.AllProjects, "all-projects", false, "Display project secrets for all projects.")
+	AddOutputFlag(c, &cmd.Output)
 	return c
 }
 
@@ -64,6 +65,10 @@ const allWithoutSharedSecretsMsg = "--all no longer includes shared secrets: sup
 
 // Run executes the functionality
 func (cmd *SecretsCmd) Run(command *cobra.Command) error {
+	if err := flags.ValidateOutputFormat(cmd.Output); err != nil {
+		return err
+	}
+
 	// Without a project flag this command used to list shared secrets. Fail instead of
 	// succeeding with an empty list, which a script would take as a real answer.
 	if !cmd.All && !cmd.AllProjects && len(cmd.Project) == 0 {
@@ -123,6 +128,5 @@ func (cmd *SecretsCmd) printProjectSecrets(projectSecrets []*platform.ProjectPro
 		})
 	}
 
-	table.PrintTable(cmd.log, header, values)
-	return nil
+	return PrintRows(cmd.log, cmd.Output, header, values)
 }
