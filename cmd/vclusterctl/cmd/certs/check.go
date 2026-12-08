@@ -38,6 +38,9 @@ vcluster -n test certs check test
 		Args:              nameValidator,
 		ValidArgsFunction: completion.NewValidVClusterNameFunc(globalFlags),
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			if err := flags.ValidateOutputFormat(cmd.Output); err != nil {
+				return err
+			}
 			return certs.Check(cobraCmd.Context(), args[0], cmd.GlobalFlags, cmd.Output, cmd.log)
 		}}
 

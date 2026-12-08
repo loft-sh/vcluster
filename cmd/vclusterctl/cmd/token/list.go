@@ -58,6 +58,10 @@ type Token struct {
 }
 
 func (cmd *ListCmd) Run(ctx context.Context) error {
+	if err := flags.ValidateOutputFormat(cmd.Output); err != nil {
+		return err
+	}
+
 	// get the client
 	vClient, err := getClient(cmd.GlobalFlags)
 	if err != nil {
