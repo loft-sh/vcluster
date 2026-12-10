@@ -533,3 +533,71 @@ func TestSync(t *testing.T) {
 func stringPointer(str string) *string {
 	return &str
 }
+
+// TestSecretTemplateAnnotationDropsHelmOwnerLabel makes sure the host Ingress can't make cert-manager on the host put
+// the Helm owner label on the TLS Secret it creates, on create and on update, without failing the sync
+func TestSecretTemplateAnnotationDropsHelmOwnerLabel(t *testing.T) {
+	testState := &syncertesting.SyncTest{}
+	pClient, vClient, vConfig := testState.Setup()
+	vConfig.Sync.ToHost.Ingresses.Enabled = true
+	registerContext := syncertesting.NewFakeRegisterContext(vConfig, pClient, vClient)
+	syncCtx, object := syncertesting.FakeStartSyncer(t, registerContext, NewSyncer)
+	syncer := object.(*ingressSyncer)
+
+	const (
+		withOwner = `{"labels":{"owner":"helm","name":"vcluster","app":"web"}}`
+		clean     = `{"labels":{"app":"web","name":"vcluster"}}`
+	)
+
+	t.Run("create removes the owner label", func(t *testing.T) {
+		virtual := ingressWithAnnotations(map[string]string{translate.CertManagerSecretTemplateAnnotation: withOwner})
+
+		host, err := syncer.translate(syncCtx, virtual)
+		assert.NilError(t, err)
+		assert.Equal(t, host.Annotations[translate.CertManagerSecretTemplateAnnotation], clean)
+		assert.Equal(t, virtual.Annotations[translate.CertManagerSecretTemplateAnnotation], withOwner)
+	})
+
+	t.Run("create removes a template that doesn't parse", func(t *testing.T) {
+		virtual := ingressWithAnnotations(map[string]string{
+			translate.CertManagerSecretTemplateAnnotation: `{"labels":`,
+			"example.com/user-annotation":                 "kept",
+		})
+
+		host, err := syncer.translate(syncCtx, virtual)
+		assert.NilError(t, err)
+		_, ok := host.Annotations[translate.CertManagerSecretTemplateAnnotation]
+		assert.Assert(t, !ok, "invalid secret template reached the host")
+		assert.Equal(t, host.Annotations["example.com/user-annotation"], "kept")
+	})
+
+	t.Run("update removes the owner label the tenant adds", func(t *testing.T) {
+		hostOld := ingressWithAnnotations(map[string]string{translate.CertManagerSecretTemplateAnnotation: clean})
+		host := hostOld.DeepCopy()
+		virtualOld := ingressWithAnnotations(map[string]string{translate.CertManagerSecretTemplateAnnotation: clean})
+		virtual := ingressWithAnnotations(map[string]string{translate.CertManagerSecretTemplateAnnotation: withOwner})
+
+		event := synccontext.NewSyncEventWithOld(hostOld, host, virtualOld, virtual)
+		syncer.translateUpdate(syncCtx, event)
+		assert.Equal(t, event.Host.Annotations[translate.CertManagerSecretTemplateAnnotation], clean)
+		assert.Equal(t, event.Virtual.Annotations[translate.CertManagerSecretTemplateAnnotation], withOwner)
+	})
+
+	t.Run("update cleans up a host Ingress an older version synced with the owner label", func(t *testing.T) {
+		hostOld := ingressWithAnnotations(map[string]string{translate.CertManagerSecretTemplateAnnotation: withOwner})
+		host := hostOld.DeepCopy()
+		virtualOld := ingressWithAnnotations(map[string]string{translate.CertManagerSecretTemplateAnnotation: withOwner})
+		virtual := virtualOld.DeepCopy()
+
+		event := synccontext.NewSyncEventWithOld(hostOld, host, virtualOld, virtual)
+		syncer.translateUpdate(syncCtx, event)
+		assert.Equal(t, event.Host.Annotations[translate.CertManagerSecretTemplateAnnotation], clean)
+		assert.Equal(t, event.Virtual.Annotations[translate.CertManagerSecretTemplateAnnotation], withOwner)
+
+		// the next reconcile sees the cleaned host Ingress and must not copy it back to the virtual Ingress
+		repeated := synccontext.NewSyncEventWithOld(event.Host.DeepCopy(), event.Host.DeepCopy(), event.Virtual.DeepCopy(), event.Virtual.DeepCopy())
+		syncer.translateUpdate(syncCtx, repeated)
+		assert.Equal(t, repeated.Host.Annotations[translate.CertManagerSecretTemplateAnnotation], clean)
+		assert.Equal(t, repeated.Virtual.Annotations[translate.CertManagerSecretTemplateAnnotation], withOwner)
+	})
+}
