@@ -135,6 +135,8 @@ func (s *tenantGatewaySyncer) Sync(ctx *synccontext.SyncContext, event *synccont
 	}
 
 	event.Host.Spec = translated.Spec
+	// annotations are only synced on create, so clean up a host Gateway an older version synced with the label
+	event.Host.Annotations = dropHelmOwnerLabelFromSecretTemplate(ctx, event.Host.Annotations, event.Virtual)
 	event.Virtual.Status = event.Host.Status
 	return ctrl.Result{}, nil
 }
