@@ -1211,6 +1211,8 @@ func ValidateExperimentalProxyCustomResourcesConfig(cfg map[string]config.Custom
 		wildcard bool
 		target   config.VirtualClusterRef
 		mode     config.AccessResourcesMode
+		// forwardCallerIdentity is whether proxied requests carry the caller's identity.
+		forwardCallerIdentity bool
 	}
 
 	entries := make([]entry, 0, len(cfg))
@@ -1244,6 +1246,8 @@ func ValidateExperimentalProxyCustomResourcesConfig(cfg map[string]config.Custom
 			wildcard: gr.Resource == "*",
 			target:   resourceConfig.TargetVirtualCluster,
 			mode:     resourceConfig.AccessResources,
+
+			forwardCallerIdentity: resourceConfig.ForwardCallerIdentity.Enabled,
 		})
 	}
 	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.path, b.path) })
@@ -1267,9 +1271,9 @@ func ValidateExperimentalProxyCustomResourcesConfig(cfg map[string]config.Custom
 		}
 	}
 
-	// All entries sharing a group/version must agree on target vCluster and access mode —
-	// APIService aggregation routes the whole group/version to one proxy, so mismatched
-	// settings are ambiguous and would otherwise be silently dropped.
+	// All entries sharing a group/version must agree on the target cluster, the access mode
+	// and caller identity forwarding: APIService aggregation routes the whole group/version
+	// to one proxy, so mismatched settings are ambiguous and would otherwise be silently dropped.
 	for _, group := range lo.GroupBy(entries, func(e entry) string { return e.gvKey }) {
 		first := group[0]
 		for _, e := range group[1:] {
@@ -1278,6 +1282,9 @@ func ValidateExperimentalProxyCustomResourcesConfig(cfg map[string]config.Custom
 			}
 			if e.mode != first.mode {
 				return fmt.Errorf("experimental.proxy.customResources: entries %q and %q share group/version %q but set different accessResources", first.path, e.path, first.gvKey)
+			}
+			if e.forwardCallerIdentity != first.forwardCallerIdentity {
+				return fmt.Errorf("experimental.proxy.customResources: entries %q and %q share group/version %q but set different forwardCallerIdentity", first.path, e.path, first.gvKey)
 			}
 		}
 	}

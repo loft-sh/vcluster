@@ -2190,6 +2190,62 @@ func TestValidateExperimentalProxyCustomResourcesConfig(t *testing.T) {
 			},
 		},
 		{
+			name: "same group/version with different forwardCallerIdentity rejected",
+			cfg: map[string]config.CustomResourceProxy{
+				"widgets.example.com/v1": {
+					Enabled: true,
+					TargetVirtualCluster: config.VirtualClusterRef{
+						Name: "target-vcluster",
+					},
+					ForwardCallerIdentity: config.EnableSwitch{Enabled: true},
+				},
+				"gadgets.example.com/v1": {
+					Enabled: true,
+					TargetVirtualCluster: config.VirtualClusterRef{
+						Name: "target-vcluster",
+					},
+				},
+			},
+			expectedErr: "experimental.proxy.customResources: entries \"gadgets.example.com/v1\" and \"widgets.example.com/v1\" share group/version \"example.com/v1\" but set different forwardCallerIdentity",
+		},
+		{
+			name: "same group/version with forwardCallerIdentity on every entry accepted",
+			cfg: map[string]config.CustomResourceProxy{
+				"widgets.example.com/v1": {
+					Enabled: true,
+					TargetVirtualCluster: config.VirtualClusterRef{
+						Name: "target-vcluster",
+					},
+					ForwardCallerIdentity: config.EnableSwitch{Enabled: true},
+				},
+				"gadgets.example.com/v1": {
+					Enabled: true,
+					TargetVirtualCluster: config.VirtualClusterRef{
+						Name: "target-vcluster",
+					},
+					ForwardCallerIdentity: config.EnableSwitch{Enabled: true},
+				},
+			},
+		},
+		{
+			name: "forwardCallerIdentity may differ between group/versions",
+			cfg: map[string]config.CustomResourceProxy{
+				"widgets.example.com/v1": {
+					Enabled: true,
+					TargetVirtualCluster: config.VirtualClusterRef{
+						Name: "target-vcluster",
+					},
+					ForwardCallerIdentity: config.EnableSwitch{Enabled: true},
+				},
+				"gadgets.other.com/v1": {
+					Enabled: true,
+					TargetVirtualCluster: config.VirtualClusterRef{
+						Name: "target-vcluster",
+					},
+				},
+			},
+		},
+		{
 			name: "disabled wildcard does not conflict with enabled explicit entry",
 			cfg: map[string]config.CustomResourceProxy{
 				"*.example.com/v1": {
