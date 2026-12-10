@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -210,17 +211,16 @@ func (s *podSyncer) SyncToHost(ctx *synccontext.SyncContext, event *synccontext.
 
 	// ensure node selector
 	if s.nodeSelector != nil {
-		// 2 cases:
-		// 1. Pod already has a nodeName -> then we check if the node exists in the virtual cluster
-		// 2. Pod has no nodeName -> then we set the nodeSelector
-		if pPod.Spec.NodeName == "" {
-			if pPod.Spec.NodeSelector == nil {
-				pPod.Spec.NodeSelector = map[string]string{}
-			}
-			for k, v := range s.nodeSelector.MatchLabels {
-				pPod.Spec.NodeSelector[k] = v
-			}
-		} else {
+		// the selector is applied to pinned pods as well: the kubelet checks it at admission even when
+		// nodeName is set, so a pod pinned to a node outside the selector is rejected instead of run
+		if pPod.Spec.NodeSelector == nil {
+			pPod.Spec.NodeSelector = map[string]string{}
+		}
+		for k, v := range s.nodeSelector.MatchLabels {
+			pPod.Spec.NodeSelector[k] = v
+		}
+
+		if pPod.Spec.NodeName != "" {
 			// make sure the node does exist in the virtual cluster
 			err = ctx.VirtualClient.Get(ctx, types.NamespacedName{Name: pPod.Spec.NodeName}, &corev1.Node{})
 			if err != nil {
@@ -530,6 +530,12 @@ func (s *podSyncer) ensureNode(ctx *synccontext.SyncContext, pObj *corev1.Pod, v
 		return true, nil
 	}
 
+	// checked before the virtual node lookup: the node can be in the virtual cluster even when it does
+	// not match the selector, for example with sync.fromHost.nodes.selector.all
+	if err := s.warnIfHostNodeOutsideSelector(ctx, pObj, vObj); err != nil {
+		return false, err
+	}
+
 	// ensure the node is available in the virtual cluster, if not and we sync the pod to the virtual cluster,
 	// it will get deleted automatically by kubernetes so we ensure the node is synced
 	vNode := &corev1.Node{}
@@ -553,6 +559,42 @@ func (s *podSyncer) ensureNode(ctx *synccontext.SyncContext, pObj *corev1.Pod, v
 	}
 
 	return false, nil
+}
+
+// warnIfHostNodeOutsideSelector reports a host pod that runs on a node outside
+// sync.fromHost.nodes.selector.labels. Such a pod was pinned with nodeName before the selector
+// applied to pinned pods, so its nodeSelector lacks the selector labels. A pod's node selector
+// cannot be changed in place: the pod must be recreated.
+func (s *podSyncer) warnIfHostNodeOutsideSelector(ctx *synccontext.SyncContext, pObj *corev1.Pod, vObj *corev1.Pod) error {
+	if s.nodeSelector == nil {
+		return nil
+	}
+
+	// the kubelet enforces a nodeSelector that already carries the selector labels at admission
+	if labels.SelectorFromSet(s.nodeSelector.MatchLabels).Matches(labels.Set(pObj.Spec.NodeSelector)) {
+		return nil
+	}
+
+	pNode := &corev1.Node{}
+	err := ctx.HostClient.Get(ctx, types.NamespacedName{Name: pObj.Spec.NodeName}, pNode)
+	if err != nil {
+		return client.IgnoreNotFound(err)
+	}
+
+	if labels.SelectorFromSet(s.nodeSelector.MatchLabels).Matches(labels.Set(pNode.Labels)) {
+		return nil
+	}
+
+	s.EventRecorder().Eventf(
+		vObj,
+		nil,
+		"Warning",
+		"SyncWarning",
+		fmt.Sprintf("Sync%s", vObj.GetObjectKind().GroupVersionKind().Kind),
+		"Host pod runs on node %s, which does not match sync.fromHost.nodes.selector.labels; delete the pod to reschedule it",
+		pObj.Spec.NodeName,
+	)
+	return nil
 }
 
 func (s *podSyncer) assignNodeToPod(ctx *synccontext.SyncContext, pObj *corev1.Pod, vObj *corev1.Pod) error {
