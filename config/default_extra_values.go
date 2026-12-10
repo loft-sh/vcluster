@@ -29,7 +29,7 @@ func (s StoreType) Shared() bool {
 
 // K8SVersionMap holds the supported k8s api servers
 var K8SVersionMap = map[string]string{
-	"1.37": "ghcr.io/loft-sh/kubernetes:v1.37.3",
+	"1.37": "ghcr.io/loft-sh/kubernetes:v1.37.4",
 	"1.36": "ghcr.io/loft-sh/kubernetes:v1.36.6",
 	"1.35": "ghcr.io/loft-sh/kubernetes:v1.35.10",
 }

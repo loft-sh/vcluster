@@ -142,7 +142,7 @@ controlPlane:
       image:
         registry: ghcr.io
         repository: "loft-sh/kubernetes"
-        tag: "v1.37.3"
+        tag: "v1.37.4"
       apiServer:
         enabled: true
         command: []

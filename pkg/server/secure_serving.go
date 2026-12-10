@@ -34,7 +34,7 @@ import (
 	"k8s.io/klog/v2"
 )
 
-// Copied from k8s.io/apiserver/pkg/server/secure_serving.go (v0.37.3, identical to v0.36.3 except
+// Copied from k8s.io/apiserver/pkg/server/secure_serving.go (v0.37.4, identical to v0.36.3 except
 // upstream's setMaxHeaderValueCount call, which only has an effect from Go 1.27 and is not copied)
 // so the HTTP/2 server can ping its clients. Without pings, a client connection that
 // dies without a FIN or RST (a blackholed konnectivity agent) stays open until

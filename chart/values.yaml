@@ -329,7 +329,7 @@ controlPlane:
         # Repository sets the repository of the container image, e.g. my-repo/my-image.
         repository: "loft-sh/kubernetes"
         # Tag sets the tag of the container image, which is the default version.
-        tag: "v1.37.3"
+        tag: "v1.37.4"
       # APIServer configures the api server, including whether it is enabled and how it starts.
       apiServer:
         enabled: true

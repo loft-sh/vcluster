@@ -53,21 +53,21 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 	gotest.tools v2.2.0+incompatible
 	gotest.tools/v3 v3.5.2
-	k8s.io/api v0.37.3
-	k8s.io/apiextensions-apiserver v0.37.3
-	k8s.io/apimachinery v0.37.3
-	k8s.io/apiserver v0.37.3
-	k8s.io/cli-runtime v0.37.3
-	k8s.io/client-go v0.37.3
-	k8s.io/cluster-bootstrap v0.37.3
-	k8s.io/component-helpers v0.37.3
+	k8s.io/api v0.37.4
+	k8s.io/apiextensions-apiserver v0.37.4
+	k8s.io/apimachinery v0.37.4
+	k8s.io/apiserver v0.37.4
+	k8s.io/cli-runtime v0.37.4
+	k8s.io/client-go v0.37.4
+	k8s.io/cluster-bootstrap v0.37.4
+	k8s.io/component-helpers v0.37.4
 	k8s.io/klog/v2 v2.140.0
-	k8s.io/kube-aggregator v0.37.3
-	k8s.io/kubectl v0.37.3
-	k8s.io/kubelet v0.37.3
-	k8s.io/kubernetes v1.37.3
-	k8s.io/metrics v0.37.3
-	k8s.io/pod-security-admission v0.37.3
+	k8s.io/kube-aggregator v0.37.4
+	k8s.io/kubectl v0.37.4
+	k8s.io/kubelet v0.37.4
+	k8s.io/kubernetes v1.37.4
+	k8s.io/metrics v0.37.4
+	k8s.io/pod-security-admission v0.37.4
 	k8s.io/utils v0.0.0-20260707023825-cf1189d6abe3
 	modernc.org/sqlite v1.29.10
 	sigs.k8s.io/controller-runtime v0.25.2
@@ -159,7 +159,7 @@ require (
 	github.com/klauspost/pgzip v1.2.6 // indirect
 	github.com/kylelemons/godebug v1.1.0 // indirect
 	github.com/lithammer/dedent v1.1.0 // indirect
-	github.com/loft-sh/apiserver v0.0.0-20261127114844-75a7ecbd6ba9 // indirect
+	github.com/loft-sh/apiserver v0.0.0-20261209152821-8017841779d5 // indirect
 	github.com/loft-sh/external-types v0.1.0-alpha.2.0.20260409132559-a38365a8cbf2 // indirect
 	github.com/mattn/go-runewidth v0.0.23 // indirect
 	github.com/miekg/pkcs11 v1.1.1 // indirect
@@ -202,11 +202,11 @@ require (
 	google.golang.org/genproto/googleapis/api v0.0.0-20260904194346-d0f1323225a4 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260904194346-d0f1323225a4 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
-	k8s.io/cri-api v0.37.3 // indirect
-	k8s.io/cri-client v0.37.3 // indirect
-	k8s.io/kms v0.37.3 // indirect
-	k8s.io/kube-proxy v0.37.3 // indirect
-	k8s.io/streaming v0.37.3 // indirect
+	k8s.io/cri-api v0.37.4 // indirect
+	k8s.io/cri-client v0.37.4 // indirect
+	k8s.io/kms v0.37.4 // indirect
+	k8s.io/kube-proxy v0.37.4 // indirect
+	k8s.io/streaming v0.37.4 // indirect
 	modernc.org/gc/v3 v3.0.0-20240107210532-573471604cb6 // indirect
 	modernc.org/libc v1.49.3 // indirect
 	modernc.org/mathutil v1.6.0 // indirect
@@ -297,7 +297,7 @@ require (
 	gopkg.in/inf.v0 v0.9.1 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	gopkg.in/yaml.v2 v2.4.0
-	k8s.io/component-base v0.37.3
+	k8s.io/component-base v0.37.4
 	k8s.io/kube-openapi v0.0.0-20260721132016-d427ff9ee9ad // indirect
 	sigs.k8s.io/apiserver-network-proxy/konnectivity-client v0.36.0 // indirect
 	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 // indirect

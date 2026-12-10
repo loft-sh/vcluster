@@ -32,7 +32,7 @@ deployments:
           distro:
             k8s:
               image:
-                tag: v1.37.3
+                tag: v1.37.4
           statefulSet:
             image:
               registry: ""
