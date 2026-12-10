@@ -530,6 +530,16 @@ func TestSync(t *testing.T) {
 	})
 }
 
+func ingressWithAnnotations(annotations map[string]string) *networkingv1.Ingress {
+	return &networkingv1.Ingress{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "test-ingress",
+			Namespace:   "test",
+			Annotations: annotations,
+		},
+	}
+}
+
 func stringPointer(str string) *string {
 	return &str
 }
