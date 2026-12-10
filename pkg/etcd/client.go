@@ -319,13 +319,38 @@ func (c *client) Update(ctx context.Context, key string, revision int64, value [
 }
 
 func (c *client) Delete(ctx context.Context, key string) error {
-	_, err := c.c.Txn(ctx).
-		Then(
-			clientv3.OpGet(key),
-			clientv3.OpDelete(key),
-		).
+	// Kine requires the current modification revision to delete an existing key.
+	// Its unconditional Get+Delete transaction can return Succeeded:false without
+	// an RPC error, so checking only the error would silently leave the key intact.
+	current, err := c.c.Get(ctx, key, clientv3.WithKeysOnly())
+	if err != nil {
+		return err
+	}
+	if len(current.Kvs) == 0 {
+		return nil
+	}
+
+	resp, err := c.c.Txn(ctx).
+		If(clientv3.Compare(clientv3.ModRevision(key), "=", current.Kvs[0].ModRevision)).
+		Then(clientv3.OpDelete(key)).
+		Else(clientv3.OpGet(key)).
 		Commit()
-	return err
+	if err != nil {
+		return err
+	}
+	if resp.Succeeded {
+		return nil
+	}
+
+	// A concurrent delete is also a success, but only if the failure branch
+	// confirms that the key no longer exists.
+	if len(resp.Responses) == 1 {
+		current := resp.Responses[0].GetResponseRange()
+		if current != nil && len(current.Kvs) == 0 && current.Count == 0 {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: key %s changed before deletion", ErrConflict, key)
 }
 
 func (c *client) DeletePrefix(ctx context.Context, prefix string) error {
