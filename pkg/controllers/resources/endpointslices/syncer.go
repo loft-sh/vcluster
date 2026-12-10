@@ -1,6 +1,7 @@
 package endpointslices
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -16,10 +17,14 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 )
 
 func New(ctx *synccontext.RegisterContext) (syncertypes.Object, error) {
@@ -57,13 +62,62 @@ func (s *endpointSliceSyncer) Syncer() syncertypes.Sync[client.Object] {
 	return syncer.ToGenericSyncer(s)
 }
 
+var _ syncertypes.ControllerModifier = &endpointSliceSyncer{}
+
+// ModifyController also reconciles the EndpointSlices labelled with the name of a Service when that Service changes:
+//   - a virtual Service: after the tenant deletes it, the host copy of such a slice is removed, so it does not stay
+//     attached to a host Service that is created later under the same name.
+//   - a host Service: the service-name label is set only once vCluster created its copy of the virtual Service, and
+//     removed again when someone else created a host Service under that name, see isOwnHostService.
+func (s *endpointSliceSyncer) ModifyController(ctx *synccontext.RegisterContext, bld *builder.Builder) (*builder.Builder, error) {
+	virtualClient := ctx.VirtualManager.GetClient()
+	syncContext := ctx.ToSyncContext("endpointslice-service-watch")
+	return bld.
+		Watches(&corev1.Service{}, handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []ctrl.Request {
+			return endpointSlicesForService(ctx, virtualClient, obj)
+		})).
+		WatchesRawSource(source.Kind(ctx.HostManager.GetCache(), client.Object(&corev1.Service{}), handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []ctrl.Request {
+			return endpointSlicesForHostService(ctx, syncContext, virtualClient, obj)
+		}))), nil
+}
+
+// endpointSlicesForHostService returns a request for each virtual EndpointSlice labelled with the name of the virtual
+// Service the host service maps to. In synced namespaces this also maps a host service vCluster did not create.
+func endpointSlicesForHostService(ctx context.Context, syncContext *synccontext.SyncContext, virtualClient client.Reader, hostService client.Object) []ctrl.Request {
+	vName := mappings.HostToVirtual(syncContext, hostService.GetName(), hostService.GetNamespace(), hostService, mappings.Services())
+	if vName.Name == "" {
+		return nil
+	}
+
+	return endpointSlicesForService(ctx, virtualClient, &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: vName.Name, Namespace: vName.Namespace}})
+}
+
+// endpointSlicesForService returns a request for each virtual EndpointSlice labelled with the name of the service.
+func endpointSlicesForService(ctx context.Context, virtualClient client.Reader, service client.Object) []ctrl.Request {
+	slices := &discoveryv1.EndpointSliceList{}
+	err := virtualClient.List(ctx, slices, client.InNamespace(service.GetNamespace()), client.MatchingLabels{translate.K8sServiceNameLabel: service.GetName()})
+	if err != nil {
+		klog.FromContext(ctx).Error(err, "Error listing the endpointSlices of a service", "service", client.ObjectKeyFromObject(service).String())
+		return nil
+	}
+
+	requests := make([]ctrl.Request, 0, len(slices.Items))
+	for _, slice := range slices.Items {
+		requests = append(requests, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: slice.Namespace, Name: slice.Name}})
+	}
+	return requests
+}
+
 func (s *endpointSliceSyncer) SyncToHost(ctx *synccontext.SyncContext, event *synccontext.SyncToHostEvent[*discoveryv1.EndpointSlice]) (ctrl.Result, error) {
 	if event.HostOld != nil {
 		return patcher.DeleteVirtualObject(ctx, event.Virtual, event.HostOld, "host object was deleted")
 	}
 
-	pObj := s.translate(ctx, event.Virtual)
-	err := pro.ApplyPatchesHostObject(ctx, nil, pObj, event.Virtual, ctx.Config.Sync.ToHost.EndpointSlices.Patches, false)
+	pObj, err := s.translate(ctx, event.Virtual)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	err = pro.ApplyPatchesHostObject(ctx, nil, pObj, event.Virtual, ctx.Config.Sync.ToHost.EndpointSlices.Patches, false)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -101,7 +155,15 @@ func (s *endpointSliceSyncer) Sync(ctx *synccontext.SyncContext, event *synccont
 
 	// bi-directional sync of annotations and labels
 	event.Virtual.Annotations, event.Host.Annotations = translate.AnnotationsBidirectionalUpdate(event, s.excludedAnnotations...)
-	event.Virtual.Labels, event.Host.Labels = translate.LabelsBidirectionalUpdate(event)
+	// the service-name label is excluded from the bi-directional merge and always derived from the virtual
+	// object, otherwise a tenant could point the host EndpointSlice at an arbitrary host service
+	event.Virtual.Labels, event.Host.Labels = translate.LabelsBidirectionalUpdate(event, translate.K8sServiceNameLabel)
+	// assign only on success: the deferred patch still runs on error and would otherwise clear every host label
+	hostLabels, err := s.translateServiceNameLabel(ctx, event.Virtual, event.Host.Namespace, event.Host.Labels)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	event.Host.Labels = hostLabels
 
 	return ctrl.Result{}, nil
 }
@@ -156,6 +218,11 @@ func (s *endpointSliceSyncer) ReconcileStart(ctx *synccontext.SyncContext, req c
 	epsLabels := eps.GetLabels()
 	svcName, ok := epsLabels[translate.K8sServiceNameLabel]
 	if !ok {
+		// Sync is skipped from here on, so remove a host copy an earlier version synced with a service-name label
+		// the tenant chose, otherwise it stays attached to that host service
+		if err := s.deleteManagedHostEndpointSlice(ctx, req.NamespacedName); err != nil {
+			return true, err
+		}
 		return true, fmt.Errorf("unable to retrieve label 'kubernetes.io/service-name'")
 	}
 
@@ -166,7 +233,8 @@ func (s *endpointSliceSyncer) ReconcileStart(ctx *synccontext.SyncContext, req c
 	}, svc)
 	if err != nil {
 		if kerrors.IsNotFound(err) {
-			return true, nil
+			// same as above, the host copy is synced again once the service exists
+			return true, s.deleteManagedHostEndpointSlice(ctx, req.NamespacedName)
 		}
 
 		return true, err
@@ -209,7 +277,8 @@ func (s *endpointSliceSyncer) ReconcileStart(ctx *synccontext.SyncContext, req c
 	if err != nil && !kerrors.IsNotFound(err) {
 		return true, fmt.Errorf("error retrieving host service: %w", err)
 	} else if err == nil && translate.BelongsToOtherVirtualObject(hostService, types.NamespacedName{Namespace: req.Namespace, Name: svcName}, corev1.SchemeGroupVersion.WithKind("Service").String()) {
-		return true, nil
+		// same as above, an earlier version may have synced a host copy that is attached to that host service
+		return true, s.deleteManagedHostEndpointSlice(ctx, req.NamespacedName)
 	}
 
 	// check if it was a Kubernetes managed endpointSlice object before and delete it
@@ -227,3 +296,28 @@ func (s *endpointSliceSyncer) ReconcileStart(ctx *synccontext.SyncContext, req c
 }
 
 func (s *endpointSliceSyncer) ReconcileEnd() {}
+
+// deleteManagedHostEndpointSlice deletes the host copy of the virtual EndpointSlice, if vCluster created it and it
+// belongs to no other virtual object.
+func (s *endpointSliceSyncer) deleteManagedHostEndpointSlice(ctx *synccontext.SyncContext, vName types.NamespacedName) error {
+	hostEps := &discoveryv1.EndpointSlice{}
+	err := ctx.HostClient.Get(ctx, s.VirtualToHost(ctx, vName, nil), hostEps)
+	if err != nil {
+		if kerrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("error retrieving host endpointSlice: %w", err)
+	}
+
+	if hostEps.Annotations[translate.NameAnnotation] == "" || translate.BelongsToOtherVirtualObject(hostEps, vName, s.GroupVersionKind().String()) {
+		return nil
+	}
+
+	klog.FromContext(ctx).Info("Delete host endpointSlice whose virtual endpointSlice is not synced", "host", client.ObjectKeyFromObject(hostEps).String())
+	err = ctx.HostClient.Delete(ctx, hostEps)
+	if err != nil && !kerrors.IsNotFound(err) {
+		return fmt.Errorf("error deleting host endpointSlice %s/%s: %w", hostEps.Namespace, hostEps.Name, err)
+	}
+
+	return nil
+}

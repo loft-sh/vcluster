@@ -8,6 +8,7 @@ import (
 	"github.com/loft-sh/vcluster/pkg/syncer/synccontext"
 	"github.com/loft-sh/vcluster/pkg/util/translate"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
@@ -20,7 +21,18 @@ func (s *tenantGatewaySyncer) translate(ctx *synccontext.SyncContext, vGateway *
 	}
 
 	newGW.Spec = *newSpec
+	newGW.Annotations = dropHelmOwnerLabelFromSecretTemplate(ctx, newGW.Annotations, vGateway)
 	return newGW, nil
+}
+
+// dropHelmOwnerLabelFromSecretTemplate keeps the Helm owner label out of the TLS Secret that cert-manager on the host
+// creates for the host Gateway. A secret template that doesn't parse is removed instead of failing the sync.
+func dropHelmOwnerLabelFromSecretTemplate(ctx *synccontext.SyncContext, hostAnnotations map[string]string, vGateway *gatewayv1.Gateway) map[string]string {
+	hostAnnotations, err := translate.DropHelmOwnerLabelFromSecretTemplateAnnotation(hostAnnotations)
+	if err != nil {
+		klog.FromContext(ctx).Info("Drop invalid annotation of host Gateway", "gateway", vGateway.Namespace+"/"+vGateway.Name, "error", err.Error())
+	}
+	return hostAnnotations
 }
 
 func listenersToHost(ctx *synccontext.SyncContext, vGateway *gatewayv1.Gateway, validateRefs bool) (*gatewayv1.GatewaySpec, error) {

@@ -24,7 +24,7 @@ const (
 func (s *ingressSyncer) translate(ctx *synccontext.SyncContext, vIngress *networkingv1.Ingress) (*networkingv1.Ingress, error) {
 	newIngress := translate.HostMetadata(vIngress, s.VirtualToHost(ctx, types.NamespacedName{Name: vIngress.Name, Namespace: vIngress.Namespace}, vIngress), s.excludedAnnotations...)
 	newIngress.Spec = *translateSpec(ctx, vIngress.Namespace, &vIngress.Spec)
-	newIngress.Annotations = updateAnnotations(ctx, newIngress.Annotations, vIngress.Namespace)
+	newIngress.Annotations = dropHelmOwnerLabelFromSecretTemplate(ctx, updateAnnotations(ctx, newIngress.Annotations, vIngress.Namespace), vIngress)
 	return newIngress, nil
 }
 
@@ -69,6 +69,18 @@ func (s *ingressSyncer) translateUpdate(ctx *synccontext.SyncContext, event *syn
 			return "", nil
 		},
 	)
+	// also on an unchanged virtual Ingress, to clean up a host Ingress an older version synced with the label
+	event.Host.Annotations = dropHelmOwnerLabelFromSecretTemplate(ctx, event.Host.Annotations, event.Virtual)
+}
+
+// dropHelmOwnerLabelFromSecretTemplate keeps the Helm owner label out of the TLS Secret that cert-manager on the host
+// creates for the host Ingress. A secret template that doesn't parse is removed instead of failing the sync.
+func dropHelmOwnerLabelFromSecretTemplate(ctx *synccontext.SyncContext, hostAnnotations map[string]string, vIngress *networkingv1.Ingress) map[string]string {
+	hostAnnotations, err := translate.DropHelmOwnerLabelFromSecretTemplateAnnotation(hostAnnotations)
+	if err != nil {
+		klog.FromContext(ctx).Info("Drop invalid annotation of host Ingress", "ingress", vIngress.Namespace+"/"+vIngress.Name, "error", err.Error())
+	}
+	return hostAnnotations
 }
 
 func translateSpec(ctx *synccontext.SyncContext, namespace string, vIngressSpec *networkingv1.IngressSpec) *networkingv1.IngressSpec {

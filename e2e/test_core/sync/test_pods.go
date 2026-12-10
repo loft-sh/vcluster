@@ -516,6 +516,120 @@ func PodSyncSpec() {
 				})
 			})
 
+			It("should not let a tenant Secret or ConfigMap labelled like a Helm release reach the host as a release record", func(ctx context.Context) {
+				// GHSA-3j6c-xf77-p979: Helm on the host reads Secrets (or ConfigMaps with HELM_DRIVER=configmap)
+				// labelled owner=helm,name=<release> in the vCluster namespace as revisions of that release, so the
+				// owner label must never reach the host copy.
+				suffix := random.String(6)
+				ns := "pod-helm-labels-test-" + suffix
+				createTestNamespace(ctx, ns)
+
+				// the release the tenant targets is the vCluster's own Helm release in its host namespace
+				release := vClusterName
+				helmLabels := map[string]string{translate.HelmOwnerLabel: "helm", "name": release}
+				labelledAtCreate := "helm-labelled-at-create-" + suffix
+				labelledLater := "helm-labelled-later-" + suffix
+				podName := "pod-helm-labels-" + suffix
+				hostNS := vClusterHostNamespace(vClusterName)
+				// the start of a gzipped, base64 encoded release, which is all a record needs for this test
+				const releasePayload = "H4sI"
+
+				By("Creating a helm.sh/release.v1 Secret and a ConfigMap with the Helm labels, and one of each without", func() {
+					for name, objLabels := range map[string]map[string]string{labelledAtCreate: helmLabels, labelledLater: nil} {
+						Eventually(func(g Gomega) {
+							_, err := vClusterClient.CoreV1().Secrets(ns).Create(ctx, &corev1.Secret{
+								ObjectMeta: metav1.ObjectMeta{Name: name, Labels: objLabels},
+								Type:       "helm.sh/release.v1",
+								Data:       map[string][]byte{"release": []byte(releasePayload)},
+							}, metav1.CreateOptions{})
+							if !kerrors.IsAlreadyExists(err) {
+								g.Expect(err).To(Succeed())
+							}
+							_, err = vClusterClient.CoreV1().ConfigMaps(ns).Create(ctx, &corev1.ConfigMap{
+								ObjectMeta: metav1.ObjectMeta{Name: name, Labels: objLabels},
+								Data:       map[string]string{"release": releasePayload},
+							}, metav1.CreateOptions{})
+							if !kerrors.IsAlreadyExists(err) {
+								g.Expect(err).To(Succeed())
+							}
+						}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeout).Should(Succeed())
+					}
+				})
+
+				By("Creating a pod that references all of them, so they are synced to the host", func() {
+					volumes := []corev1.Volume{}
+					mounts := []corev1.VolumeMount{}
+					for _, name := range []string{labelledAtCreate, labelledLater} {
+						volumes = append(volumes,
+							corev1.Volume{Name: "secret-" + name, VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: name}}},
+							corev1.Volume{Name: "cm-" + name, VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: name}}}},
+						)
+						mounts = append(mounts,
+							corev1.VolumeMount{Name: "secret-" + name, MountPath: "/secret-" + name, ReadOnly: true},
+							corev1.VolumeMount{Name: "cm-" + name, MountPath: "/cm-" + name, ReadOnly: true},
+						)
+					}
+					// retried, because the namespace's default service account may not exist yet
+					Eventually(func(g Gomega) {
+						_, err := vClusterClient.CoreV1().Pods(ns).Create(ctx, &corev1.Pod{
+							ObjectMeta: metav1.ObjectMeta{Name: podName},
+							Spec: corev1.PodSpec{
+								Containers: []corev1.Container{{
+									Name:            testingContainerName,
+									Image:           testingContainerImage,
+									ImagePullPolicy: corev1.PullIfNotPresent,
+									SecurityContext: defaultSecurityContext(),
+									VolumeMounts:    mounts,
+								}},
+								Volumes: volumes,
+							},
+						}, metav1.CreateOptions{})
+						if kerrors.IsAlreadyExists(err) {
+							return
+						}
+						g.Expect(err).To(Succeed())
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeout).Should(Succeed())
+				})
+
+				pLabelledAtCreate := translate.SingleNamespaceHostName(labelledAtCreate, ns, vClusterName)
+				pLabelledLater := translate.SingleNamespaceHostName(labelledLater, ns, vClusterName)
+				for _, kind := range []string{"Secret", "ConfigMap"} {
+					expectHelmLabelsKeptOffHostObject(ctx, hostClient, kind, hostNS, pLabelledAtCreate, release)
+
+					By("Waiting for the unlabelled "+kind+" to be synced to the host", func() {
+						Eventually(func(g Gomega) {
+							_, err := hostObjectLabels(ctx, hostClient, kind, hostNS, pLabelledLater)
+							g.Expect(err).To(Succeed())
+						}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
+					})
+				}
+
+				By("Adding the Helm labels to the synced Secret and ConfigMap", func() {
+					Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
+						secret, err := vClusterClient.CoreV1().Secrets(ns).Get(ctx, labelledLater, metav1.GetOptions{})
+						if err != nil {
+							return err
+						}
+						secret.Labels = helmLabels
+						_, err = vClusterClient.CoreV1().Secrets(ns).Update(ctx, secret, metav1.UpdateOptions{})
+						return err
+					})).To(Succeed())
+					Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
+						configMap, err := vClusterClient.CoreV1().ConfigMaps(ns).Get(ctx, labelledLater, metav1.GetOptions{})
+						if err != nil {
+							return err
+						}
+						configMap.Labels = helmLabels
+						_, err = vClusterClient.CoreV1().ConfigMaps(ns).Update(ctx, configMap, metav1.UpdateOptions{})
+						return err
+					})).To(Succeed())
+				})
+
+				for _, kind := range []string{"Secret", "ConfigMap"} {
+					expectHelmLabelsKeptOffHostObject(ctx, hostClient, kind, hostNS, pLabelledLater, release)
+				}
+			})
+
 			It("should resolve dependent environment variables correctly", func(ctx context.Context) {
 				suffix := random.String(6)
 				ns := "pod-depenv-test-" + suffix
@@ -990,6 +1104,51 @@ func PodSyncSpec() {
 
 func boolPtr(b bool) *bool    { return &b }
 func int64Ptr(i int64) *int64 { return &i }
+
+// expectHelmLabelsKeptOffHostObject waits until the host Secret or ConfigMap carries the tenant's name label, which
+// shows the tenant's labels were synced, and asserts that it keeps not carrying the owner label, without which Helm on
+// the host does not select it as a record of the release.
+func expectHelmLabelsKeptOffHostObject(ctx context.Context, hostClient kubernetes.Interface, kind, hostNS, hostName, release string) {
+	GinkgoHelper()
+	By(fmt.Sprintf("Waiting for host %s %s to carry the tenant's labels without the Helm owner label", kind, hostName), func() {
+		Eventually(func(g Gomega) {
+			objLabels, err := hostObjectLabels(ctx, hostClient, kind, hostNS, hostName)
+			g.Expect(err).To(Succeed())
+			if _, ok := objLabels[translate.HelmOwnerLabel]; ok {
+				StopTrying(fmt.Sprintf("host %s %s carries the Helm owner label: %v", kind, hostName, objLabels)).Now()
+			}
+			g.Expect(objLabels).To(HaveKeyWithValue("name", release))
+		}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
+	})
+
+	// Eventually stops at the first clean poll, so a later sync that adds the label back would go unseen
+	By(fmt.Sprintf("Checking that host %s %s keeps the Helm owner label off", kind, hostName), func() {
+		Consistently(func(g Gomega) {
+			objLabels, err := hostObjectLabels(ctx, hostClient, kind, hostNS, hostName)
+			g.Expect(err).To(Succeed())
+			g.Expect(objLabels).NotTo(HaveKey(translate.HelmOwnerLabel), "host %s %s carries the Helm owner label: %v", kind, hostName, objLabels)
+		}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutShort).Should(Succeed())
+	})
+}
+
+// hostObjectLabels returns the labels of a host Secret or ConfigMap
+func hostObjectLabels(ctx context.Context, hostClient kubernetes.Interface, kind, hostNS, hostName string) (map[string]string, error) {
+	switch kind {
+	case "Secret":
+		obj, err := hostClient.CoreV1().Secrets(hostNS).Get(ctx, hostName, metav1.GetOptions{})
+		if err != nil {
+			return nil, err
+		}
+		return obj.Labels, nil
+	case "ConfigMap":
+		obj, err := hostClient.CoreV1().ConfigMaps(hostNS).Get(ctx, hostName, metav1.GetOptions{})
+		if err != nil {
+			return nil, err
+		}
+		return obj.Labels, nil
+	}
+	return nil, fmt.Errorf("unsupported kind %s", kind)
+}
 
 // vClusterHostNamespace returns the Control Plane Cluster namespace that
 // vcluster uses for a Tenant Cluster with the given name.

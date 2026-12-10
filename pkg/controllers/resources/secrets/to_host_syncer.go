@@ -89,6 +89,8 @@ func (s *secretSyncer) SyncToHost(ctx *synccontext.SyncContext, event *syncconte
 	if newSecret.Type == corev1.SecretTypeServiceAccountToken {
 		newSecret.Type = corev1.SecretTypeOpaque
 	}
+	// a host Secret labelled owner=helm would be read by Helm on the host as a release revision
+	newSecret.Labels = translate.DropHelmOwnerLabel(newSecret.Labels)
 
 	err = pro.ApplyPatchesHostObject(ctx, nil, newSecret, event.Virtual, ctx.Config.Sync.ToHost.Secrets.Patches, false)
 	if err != nil {
@@ -147,7 +149,11 @@ func (s *secretSyncer) Sync(ctx *synccontext.SyncContext, event *synccontext.Syn
 
 	// bi-directional sync of annotations and labels
 	event.Virtual.Annotations, event.Host.Annotations = translate.AnnotationsBidirectionalUpdate(event)
-	event.Virtual.Labels, event.Host.Labels = translate.LabelsBidirectionalUpdate(event)
+	// the Helm owner label is excluded from the merge and dropped on every sync from host objects vCluster created,
+	// which also cleans up host objects an older version synced with it, without removing it from the virtual object.
+	// Imported host objects keep it, so Helm on the host still finds its own release records.
+	event.Virtual.Labels, event.Host.Labels = translate.LabelsBidirectionalUpdate(event, translate.HelmOwnerLabel)
+	event.Host.Labels = translate.DropHelmOwnerLabelFromManagedHost(event.Host.Labels)
 
 	return ctrl.Result{}, nil
 }
