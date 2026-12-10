@@ -14,10 +14,12 @@ import (
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/utils/ptr"
 )
 
 // ServiceSyncSpec registers the spec.
@@ -627,6 +629,202 @@ func ServiceSyncSpec() {
 				})
 			})
 
+			It("keeps the host EndpointSlice service-name label translated when the tenant relabels the slice", func(ctx context.Context) {
+				// GHSA-3j6c-xf77-p979: a tenant must not be able to point its host EndpointSlice at an arbitrary host
+				// Service by changing the service-name label after the slice was created.
+				ns := "default"
+				suffix := random.String(6)
+				firstSvc := "eps-relabel-first-" + suffix
+				secondSvc := "eps-relabel-second-" + suffix
+				missingSvc := "eps-relabel-missing-" + suffix
+				sliceName := "eps-relabel-" + suffix
+				hostSliceName := translate.SingleNamespaceHostName(sliceName, ns, vClusterName)
+
+				for _, name := range []string{firstSvc, secondSvc} {
+					By("creating selectorless Service "+name+" in vcluster", func() {
+						_, err := vClusterClient.CoreV1().Services(ns).Create(ctx, &corev1.Service{
+							ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+							Spec: corev1.ServiceSpec{
+								Ports: []corev1.ServicePort{{Name: "http", Port: 80, Protocol: corev1.ProtocolTCP}},
+							},
+						}, metav1.CreateOptions{})
+						Expect(err).To(Succeed())
+					})
+					DeferCleanup(func(ctx context.Context) {
+						err := vClusterClient.CoreV1().Services(ns).Delete(ctx, name, metav1.DeleteOptions{})
+						if kerrors.IsNotFound(err) {
+							return
+						}
+						Expect(err).To(Succeed())
+					})
+				}
+
+				By("creating a tenant EndpointSlice for the first Service", func() {
+					_, err := vClusterClient.DiscoveryV1().EndpointSlices(ns).Create(ctx, &discoveryv1.EndpointSlice{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      sliceName,
+							Namespace: ns,
+							Labels:    map[string]string{translate.K8sServiceNameLabel: firstSvc},
+						},
+						AddressType: discoveryv1.AddressTypeIPv4,
+						Endpoints:   []discoveryv1.Endpoint{{Addresses: []string{"1.1.1.1"}}},
+						Ports:       []discoveryv1.EndpointPort{{Name: ptr.To("http"), Port: ptr.To(int32(80))}},
+					}, metav1.CreateOptions{})
+					Expect(err).To(Succeed())
+				})
+				DeferCleanup(func(ctx context.Context) {
+					err := vClusterClient.DiscoveryV1().EndpointSlices(ns).Delete(ctx, sliceName, metav1.DeleteOptions{})
+					if kerrors.IsNotFound(err) {
+						return
+					}
+					Expect(err).To(Succeed())
+				})
+
+				expectHostServiceNameLabel(ctx, hostClient, vClusterNamespace, hostSliceName,
+					translate.SingleNamespaceHostName(firstSvc, ns, vClusterName), firstSvc)
+
+				By("relabelling the tenant EndpointSlice to the second Service", func() {
+					Eventually(func(g Gomega) {
+						slice, err := vClusterClient.DiscoveryV1().EndpointSlices(ns).Get(ctx, sliceName, metav1.GetOptions{})
+						g.Expect(err).To(Succeed())
+						slice.Labels[translate.K8sServiceNameLabel] = secondSvc
+						_, err = vClusterClient.DiscoveryV1().EndpointSlices(ns).Update(ctx, slice, metav1.UpdateOptions{})
+						g.Expect(err).To(Succeed())
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeout).Should(Succeed())
+				})
+
+				expectHostServiceNameLabel(ctx, hostClient, vClusterNamespace, hostSliceName,
+					translate.SingleNamespaceHostName(secondSvc, ns, vClusterName), secondSvc)
+
+				By("relabelling the tenant EndpointSlice to a Service that does not exist", func() {
+					Eventually(func(g Gomega) {
+						slice, err := vClusterClient.DiscoveryV1().EndpointSlices(ns).Get(ctx, sliceName, metav1.GetOptions{})
+						g.Expect(err).To(Succeed())
+						slice.Labels[translate.K8sServiceNameLabel] = missingSvc
+						_, err = vClusterClient.DiscoveryV1().EndpointSlices(ns).Update(ctx, slice, metav1.UpdateOptions{})
+						g.Expect(err).To(Succeed())
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeout).Should(Succeed())
+				})
+
+				// the slice is no longer synced, so its host copy must not stay attached to the last host Service
+				By("waiting for the host EndpointSlice to be deleted", func() {
+					Eventually(func(g Gomega) {
+						_, err := hostClient.DiscoveryV1().EndpointSlices(vClusterNamespace).Get(ctx, hostSliceName, metav1.GetOptions{})
+						g.Expect(kerrors.IsNotFound(err)).To(BeTrue(), "host EndpointSlice %s should be deleted, err: %v", hostSliceName, err)
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
+				})
+			})
+
+			It("deletes the host EndpointSlice when the tenant deletes the Service it is labelled with", func(ctx context.Context) {
+				// a host Service created later under the same name must not pick up the tenant's endpoints
+				ns := "default"
+				suffix := random.String(6)
+				svcName := "eps-svc-delete-" + suffix
+				sliceName := "eps-svc-delete-" + suffix
+				hostSliceName := translate.SingleNamespaceHostName(sliceName, ns, vClusterName)
+
+				By("creating a selectorless Service in vcluster", func() {
+					_, err := vClusterClient.CoreV1().Services(ns).Create(ctx, &corev1.Service{
+						ObjectMeta: metav1.ObjectMeta{Name: svcName, Namespace: ns},
+						Spec: corev1.ServiceSpec{
+							Ports: []corev1.ServicePort{{Name: "http", Port: 80, Protocol: corev1.ProtocolTCP}},
+						},
+					}, metav1.CreateOptions{})
+					Expect(err).To(Succeed())
+				})
+				DeferCleanup(func(ctx context.Context) {
+					err := vClusterClient.CoreV1().Services(ns).Delete(ctx, svcName, metav1.DeleteOptions{})
+					if kerrors.IsNotFound(err) {
+						return
+					}
+					Expect(err).To(Succeed())
+				})
+
+				By("creating a tenant EndpointSlice for the Service", func() {
+					_, err := vClusterClient.DiscoveryV1().EndpointSlices(ns).Create(ctx, &discoveryv1.EndpointSlice{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      sliceName,
+							Namespace: ns,
+							Labels:    map[string]string{translate.K8sServiceNameLabel: svcName},
+						},
+						AddressType: discoveryv1.AddressTypeIPv4,
+						Endpoints:   []discoveryv1.Endpoint{{Addresses: []string{"1.1.1.1"}}},
+						Ports:       []discoveryv1.EndpointPort{{Name: ptr.To("http"), Port: ptr.To(int32(80))}},
+					}, metav1.CreateOptions{})
+					Expect(err).To(Succeed())
+				})
+				DeferCleanup(func(ctx context.Context) {
+					err := vClusterClient.DiscoveryV1().EndpointSlices(ns).Delete(ctx, sliceName, metav1.DeleteOptions{})
+					if kerrors.IsNotFound(err) {
+						return
+					}
+					Expect(err).To(Succeed())
+				})
+
+				expectHostServiceNameLabel(ctx, hostClient, vClusterNamespace, hostSliceName,
+					translate.SingleNamespaceHostName(svcName, ns, vClusterName), svcName)
+
+				By("deleting the Service in vcluster", func() {
+					Expect(vClusterClient.CoreV1().Services(ns).Delete(ctx, svcName, metav1.DeleteOptions{})).To(Succeed())
+				})
+
+				// the tenant EndpointSlice itself is not changed, so only the Service watch reconciles it
+				By("waiting for the host EndpointSlice to be deleted", func() {
+					Eventually(func(g Gomega) {
+						_, err := hostClient.DiscoveryV1().EndpointSlices(vClusterNamespace).Get(ctx, hostSliceName, metav1.GetOptions{})
+						g.Expect(kerrors.IsNotFound(err)).To(BeTrue(), "host EndpointSlice %s should be deleted, err: %v", hostSliceName, err)
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
+				})
+			})
+
+			It("does not attach a tenant EndpointSlice labelled with the kubernetes service to the vCluster service", func(ctx context.Context) {
+				// the services mapper maps default/kubernetes to the vCluster's own host service, so a tenant slice
+				// pointing at it must not carry a service-name label on the host, or the host routes its traffic there
+				ns := "default"
+				sliceName := "eps-kubernetes-" + random.String(6)
+				hostSliceName := translate.SingleNamespaceHostName(sliceName, ns, vClusterName)
+
+				By("creating a tenant EndpointSlice for the kubernetes service", func() {
+					_, err := vClusterClient.DiscoveryV1().EndpointSlices(ns).Create(ctx, &discoveryv1.EndpointSlice{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      sliceName,
+							Namespace: ns,
+							Labels:    map[string]string{translate.K8sServiceNameLabel: "kubernetes"},
+						},
+						AddressType: discoveryv1.AddressTypeIPv4,
+						Endpoints:   []discoveryv1.Endpoint{{Addresses: []string{"1.1.1.1"}}},
+						Ports:       []discoveryv1.EndpointPort{{Name: ptr.To("https"), Port: ptr.To(int32(443))}},
+					}, metav1.CreateOptions{})
+					Expect(err).To(Succeed())
+				})
+				DeferCleanup(func(ctx context.Context) {
+					err := vClusterClient.DiscoveryV1().EndpointSlices(ns).Delete(ctx, sliceName, metav1.DeleteOptions{})
+					if kerrors.IsNotFound(err) {
+						return
+					}
+					Expect(err).To(Succeed())
+				})
+
+				By("waiting for the host EndpointSlice and checking that it has no service-name label", func() {
+					Eventually(func(g Gomega) {
+						slice, err := hostClient.DiscoveryV1().EndpointSlices(vClusterNamespace).Get(ctx, hostSliceName, metav1.GetOptions{})
+						g.Expect(err).To(Succeed())
+						if slice.Labels[translate.K8sServiceNameLabel] == vClusterName {
+							StopTrying(fmt.Sprintf("host EndpointSlice %s is attached to the vCluster service %s", hostSliceName, vClusterName)).Now()
+						}
+						g.Expect(slice.Labels).NotTo(HaveKey(translate.K8sServiceNameLabel))
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
+				})
+
+				By("checking that the host EndpointSlice stays without a service-name label", func() {
+					Consistently(func(g Gomega) {
+						slice, err := hostClient.DiscoveryV1().EndpointSlices(vClusterNamespace).Get(ctx, hostSliceName, metav1.GetOptions{})
+						g.Expect(err).To(Succeed())
+						g.Expect(slice.Labels).NotTo(HaveKey(translate.K8sServiceNameLabel), "host EndpointSlice %s labels: %v", hostSliceName, slice.Labels)
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutShort).Should(Succeed())
+				})
+			})
+
 			// -----------------------------------------------------------------------
 			// Stale replicated service cleanup on vcluster start
 			// -----------------------------------------------------------------------
@@ -644,6 +842,23 @@ func ServiceSyncSpec() {
 				})
 			})
 		})
+}
+
+// expectHostServiceNameLabel waits until the service-name label of the host EndpointSlice equals the translated
+// host Service name, and fails at once if the label ever holds the tenant's raw Service name.
+func expectHostServiceNameLabel(ctx context.Context, hostClient kubernetes.Interface, hostNamespace, hostSliceName, want, raw string) {
+	GinkgoHelper()
+	By(fmt.Sprintf("waiting for host EndpointSlice %s to be labelled with host Service %s", hostSliceName, want), func() {
+		Eventually(func(g Gomega) {
+			slice, err := hostClient.DiscoveryV1().EndpointSlices(hostNamespace).Get(ctx, hostSliceName, metav1.GetOptions{})
+			g.Expect(err).To(Succeed())
+			got := slice.Labels[translate.K8sServiceNameLabel]
+			if got == raw {
+				StopTrying(fmt.Sprintf("host EndpointSlice %s carries the raw tenant Service name %q", hostSliceName, raw)).Now()
+			}
+			g.Expect(got).To(Equal(want))
+		}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
+	})
 }
 
 // endpointIPs extracts IP addresses from a slice of EndpointAddresses.

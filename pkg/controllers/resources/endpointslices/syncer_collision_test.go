@@ -84,15 +84,20 @@ func TestReconcileDoesNotDeleteCollidingHostEndpointSlice(t *testing.T) {
 // prod-x-team/web, a service with a selector, and team/web-x-prod, a service without a selector,
 // translate to the same host service name. Reconciling an endpoint slice of team/web-x-prod must
 // neither delete a host endpoint slice nor sync a host endpoint slice that would add endpoints to
-// the host service of prod-x-team/web.
+// the host service of prod-x-team/web. A host copy of the endpoint slice that an older version
+// synced is deleted, since it would stay attached to that host service.
 func TestReconcileDoesNotSyncEndpointSliceOfCollidingService(t *testing.T) {
 	victimService := types.NamespacedName{Namespace: "prod-x-team", Name: "web"}
 	attackerService := types.NamespacedName{Namespace: "team", Name: "web-x-prod"}
 	attacker := types.NamespacedName{Namespace: attackerService.Namespace, Name: "web-x-prod-abcde"}
+	attackerHostName := translate.SingleNamespaceHostName(attacker.Name, attacker.Namespace, translate.VClusterName)
+	victimHostServiceName := translate.SingleNamespaceHostName(victimService.Name, victimService.Namespace, translate.VClusterName)
 
 	testCases := []struct {
 		name          string
 		physicalState []runtime.Object
+		// remaining is the number of host endpoint slices of physicalState the reconcile keeps
+		remaining int
 	}{
 		{
 			name: "host endpoint slice is missing",
@@ -103,8 +108,28 @@ func TestReconcileDoesNotSyncEndpointSliceOfCollidingService(t *testing.T) {
 				&discoveryv1.EndpointSlice{
 					ObjectMeta: metav1.ObjectMeta{
 						Namespace: testingutil.DefaultTestTargetNamespace,
-						Name:      translate.SingleNamespaceHostName(attacker.Name, attacker.Namespace, translate.VClusterName),
+						Name:      attackerHostName,
 						Labels:    map[string]string{translate.K8sServiceNameLabel: "other"},
+					},
+					AddressType: discoveryv1.AddressTypeIPv4,
+				},
+			},
+			remaining: 1,
+		},
+		{
+			// an older version copied the service-name label as is, so the tenant could attach the host copy
+			// to the host service of prod-x-team/web
+			name: "host endpoint slice was synced by an older version",
+			physicalState: []runtime.Object{
+				&discoveryv1.EndpointSlice{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace: testingutil.DefaultTestTargetNamespace,
+						Name:      attackerHostName,
+						Labels:    map[string]string{translate.K8sServiceNameLabel: victimHostServiceName},
+						Annotations: map[string]string{
+							translate.NameAnnotation:      attacker.Name,
+							translate.NamespaceAnnotation: attacker.Namespace,
+						},
 					},
 					AddressType: discoveryv1.AddressTypeIPv4,
 				},
@@ -154,7 +179,7 @@ func TestReconcileDoesNotSyncEndpointSliceOfCollidingService(t *testing.T) {
 
 			pEndpointSlices := &discoveryv1.EndpointSliceList{}
 			assert.NilError(t, pClient.List(t.Context(), pEndpointSlices))
-			assert.Equal(t, len(pEndpointSlices.Items), len(tc.physicalState), "host endpoint slices were deleted or created")
+			assert.Equal(t, len(pEndpointSlices.Items), tc.remaining, "host endpoint slices were deleted or created")
 			for _, pEndpointSlice := range pEndpointSlices.Items {
 				assert.Equal(t, pEndpointSlice.Labels[translate.K8sServiceNameLabel], "other")
 				assert.Equal(t, pEndpointSlice.Annotations[translate.NameAnnotation], "", "host endpoint slice was taken over")
