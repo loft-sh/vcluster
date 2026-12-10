@@ -1381,6 +1381,10 @@
         "accessResources": {
           "type": "string",
           "description": "AccessResources defines which resources should be accessible in the proxy."
+        },
+        "forwardCallerIdentity": {
+          "$ref": "#/$defs/EnableSwitch",
+          "description": "ForwardCallerIdentity tells the target cluster who made each proxied request. When enabled, the proxy\nimpersonates its own platform identity on the target and adds the caller's username and groups as the\nuser extras \"vcluster.com/origin-user\" and \"vcluster.com/origin-groups\", where audit events and admission\npolicies on the target can read them. The target cluster has to allow this cluster's platform identity to\nimpersonate itself, its own groups and these two user extras. Proxied requests are rejected until it does."
         }
       },
       "additionalProperties": false,
