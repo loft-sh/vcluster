@@ -208,8 +208,13 @@ func (s *Server) ServeOnListenerTLS(ctx *synccontext.ControllerContext) error {
 	redirectAuthResources := []delegatingauthorizer.GroupVersionResourceVerb{
 		{
 			GroupVersionResource: corev1.SchemeGroupVersion.WithResource("services"),
-			Verb:                 "create",
+			Verb:                 "create,update",
 			SubResource:          "",
+		},
+		{
+			GroupVersionResource: corev1.SchemeGroupVersion.WithResource("nodes"),
+			Verb:                 "update,patch",
+			SubResource:          "*",
 		},
 	}
 	redirectAuthNonResources := []delegatingauthorizer.PathVerb{}
