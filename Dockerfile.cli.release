@@ -1,5 +1,5 @@
 # we use alpine for easier debugging
-FROM alpine:3.24
+FROM alpine:3.25
 
 ARG HELM_VERSION="v4.3.2"
 ARG TARGETARCH

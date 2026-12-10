@@ -51,7 +51,7 @@ RUN --mount=type=cache,id=gomod,target=/go/pkg/mod \
 ENTRYPOINT ["go", "run", "-mod", "vendor", "cmd/vcluster/main.go", "start"]
 
 # we use alpine for easier debugging
-FROM alpine:3.24
+FROM alpine:3.25
 
 # install runtime dependencies
 RUN apk update && apk upgrade --no-cache && apk add --no-cache ca-certificates zstd tzdata
