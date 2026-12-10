@@ -2735,6 +2735,13 @@ type CustomResourceProxy struct {
 
 	// AccessResources defines which resources should be accessible in the proxy.
 	AccessResources AccessResourcesMode `json:"accessResources,omitempty"`
+
+	// ForwardCallerIdentity tells the target cluster who made each proxied request. When enabled, the proxy
+	// impersonates its own platform identity on the target and adds the caller's username and groups as the
+	// user extras "vcluster.com/origin-user" and "vcluster.com/origin-groups", where audit events and admission
+	// policies on the target can read them. The target cluster has to allow this cluster's platform identity to
+	// impersonate itself, its own groups and these two user extras. Proxied requests are rejected until it does.
+	ForwardCallerIdentity EnableSwitch `json:"forwardCallerIdentity,omitempty"`
 }
 
 // VirtualClusterRef is a reference to a virtual cluster within the platform.
