@@ -34,7 +34,7 @@ func WithNodeChanges(ctx context.Context, h http.Handler, uncachedLocalClient, u
 			return
 		}
 
-		if info.APIVersion == corev1.SchemeGroupVersion.Version && info.APIGroup == corev1.SchemeGroupVersion.Group && info.Resource == "nodes" {
+		if info.APIVersion == corev1.SchemeGroupVersion.Version && info.APIGroup == corev1.SchemeGroupVersion.Group && info.Resource == "nodes" && (info.Subresource == "" || info.Subresource == "status") {
 			if info.Verb == "update" {
 				options := &metav1.UpdateOptions{}
 				if err := metainternalversionscheme.ParameterCodec.DecodeParameters(req.URL.Query(), metav1.SchemeGroupVersion, options); err != nil {
@@ -50,7 +50,7 @@ func WithNodeChanges(ctx context.Context, h http.Handler, uncachedLocalClient, u
 						return
 					}
 
-					updatedNode, err := updateNode(ctx, decoder, uncachedLocalClient, uncachedVirtualClient, rawObj, info.Subresource == "status")
+					updatedNode, err := updateNode(ctx, decoder, uncachedLocalClient, uncachedVirtualClient, rawObj, info.Name, info.Subresource == "status")
 					if err != nil {
 						responsewriters.ErrorNegotiated(err, s, corev1.SchemeGroupVersion, w, req)
 						return
@@ -67,7 +67,7 @@ func WithNodeChanges(ctx context.Context, h http.Handler, uncachedLocalClient, u
 				}
 
 				if len(options.DryRun) == 0 {
-					patchNode(ctx, w, req, s, decoder, uncachedLocalClient, uncachedVirtualClient, virtualConfig, info.Subresource == "status")
+					patchNode(ctx, w, req, s, decoder, uncachedLocalClient, uncachedVirtualClient, virtualConfig, info.Name, info.Subresource == "status")
 					return
 				}
 			}
@@ -77,7 +77,7 @@ func WithNodeChanges(ctx context.Context, h http.Handler, uncachedLocalClient, u
 	})
 }
 
-func patchNode(ctx context.Context, w http.ResponseWriter, req *http.Request, s runtime.NegotiatedSerializer, decoder encoding.Decoder, localClient client.Client, virtualClient client.Client, virtualConfig *rest.Config, status bool) {
+func patchNode(ctx context.Context, w http.ResponseWriter, req *http.Request, s runtime.NegotiatedSerializer, decoder encoding.Decoder, localClient client.Client, virtualClient client.Client, virtualConfig *rest.Config, name string, status bool) {
 	h, err := handler.Handler("", virtualConfig, nil)
 	if err != nil {
 		responsewriters.ErrorNegotiated(err, s, corev1.SchemeGroupVersion, w, req)
@@ -97,7 +97,7 @@ func patchNode(ctx context.Context, w http.ResponseWriter, req *http.Request, s 
 		return
 	}
 
-	vObj, err := updateNode(ctx, decoder, localClient, virtualClient, data, status)
+	vObj, err := updateNode(ctx, decoder, localClient, virtualClient, data, name, status)
 	if err != nil {
 		responsewriters.ErrorNegotiated(err, s, corev1.SchemeGroupVersion, w, req)
 		return
@@ -106,7 +106,7 @@ func patchNode(ctx context.Context, w http.ResponseWriter, req *http.Request, s 
 	responsewriters.WriteObjectNegotiated(s, negotiation.DefaultEndpointRestrictions, corev1.SchemeGroupVersion, w, req, http.StatusOK, vObj, false)
 }
 
-func updateNode(ctx context.Context, decoder encoding.Decoder, localClient client.Client, virtualClient client.Client, rawObj []byte, status bool) (runtime.Object, error) {
+func updateNode(ctx context.Context, decoder encoding.Decoder, localClient client.Client, virtualClient client.Client, rawObj []byte, name string, status bool) (runtime.Object, error) {
 	nodeGVK := corev1.SchemeGroupVersion.WithKind("Node")
 	vObj, err := decoder.Decode(rawObj, &nodeGVK)
 	if err != nil {
@@ -118,21 +118,26 @@ func updateNode(ctx context.Context, decoder encoding.Decoder, localClient clien
 		return nil, fmt.Errorf("expected node object")
 	}
 
+	// the request was authorized for the node in the URL, so the body must name the same node
+	if vNode.Name != name {
+		return nil, kerrors.NewBadRequest(fmt.Sprintf("the name of the object (%s) does not match the name on the URL (%s)", vNode.Name, name))
+	}
+
 	// get the current virtual node
 	curVNode := &corev1.Node{}
-	err = virtualClient.Get(ctx, client.ObjectKey{Name: vNode.Name}, curVNode)
+	err = virtualClient.Get(ctx, client.ObjectKey{Name: name}, curVNode)
 	if err != nil {
 		return nil, err
 	} else if curVNode.ResourceVersion != vNode.ResourceVersion {
-		return nil, kerrors.NewConflict(corev1.Resource("nodes"), vNode.Name, fmt.Errorf("the object has been modified; please apply your changes to the latest version and try again"))
+		return nil, kerrors.NewConflict(corev1.Resource("nodes"), name, fmt.Errorf("the object has been modified; please apply your changes to the latest version and try again"))
 	}
 
 	// get the corresponding physical node
 	pNode := &corev1.Node{}
-	err = localClient.Get(ctx, client.ObjectKey{Name: vNode.Name}, pNode)
+	err = localClient.Get(ctx, client.ObjectKey{Name: name}, pNode)
 	if err != nil {
 		if kerrors.IsNotFound(err) {
-			return nil, kerrors.NewNotFound(corev1.Resource("nodes"), vNode.Name)
+			return nil, kerrors.NewNotFound(corev1.Resource("nodes"), name)
 		}
 
 		return nil, err
@@ -167,7 +172,7 @@ func updateNode(ctx context.Context, decoder encoding.Decoder, localClient clien
 	// now let's wait for the virtual node to update
 	err = wait.PollUntilContextTimeout(ctx, time.Millisecond*200, time.Second*4, true, func(ctx context.Context) (bool, error) {
 		updatedNode := &corev1.Node{}
-		err := virtualClient.Get(ctx, client.ObjectKey{Name: vNode.Name}, updatedNode)
+		err := virtualClient.Get(ctx, client.ObjectKey{Name: name}, updatedNode)
 		if err != nil {
 			return false, nil
 		} else if updatedNode.ResourceVersion == vNode.ResourceVersion {
