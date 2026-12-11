@@ -524,3 +524,83 @@ func TestGatewaySelectedUsesMappingsAndExactMappingsBypassSelector(t *testing.T)
 		t.Fatalf("expected unmapped Gateway to be ignored, selected=%v reason=%q err=%v", selected, reason, err)
 	}
 }
+
+// TestTenantGatewaySecretTemplateAnnotationDropsHelmOwnerLabel makes sure the host Gateway can't make cert-manager on
+// the host put the Helm owner label on the TLS Secret it creates, on create and on a host Gateway an older version synced
+func TestTenantGatewaySecretTemplateAnnotationDropsHelmOwnerLabel(t *testing.T) {
+	const (
+		withOwner = `{"labels":{"owner":"helm","name":"vcluster","app":"web"}}`
+		clean     = `{"labels":{"app":"web","name":"vcluster"}}`
+	)
+	hostName := types.NamespacedName{Namespace: testingutil.DefaultTestTargetNamespace, Name: "edge-x-team-a-x-suffix"}
+	newVirtual := func() *gatewayv1.Gateway {
+		return &gatewayv1.Gateway{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace:   "team-a",
+				Name:        "edge",
+				Annotations: map[string]string{translate.CertManagerSecretTemplateAnnotation: withOwner},
+			},
+			Spec: gatewayv1.GatewaySpec{GatewayClassName: "tenant-class"},
+		}
+	}
+	hostSecretTemplate := func(t *testing.T, pClient *testingutil.FakeIndexClient) string {
+		t.Helper()
+		got := &gatewayv1.Gateway{}
+		if err := pClient.Get(context.Background(), hostName, got); err != nil {
+			t.Fatalf("get host Gateway: %v", err)
+		}
+		return got.Annotations[translate.CertManagerSecretTemplateAnnotation]
+	}
+
+	t.Run("create", func(t *testing.T) {
+		vcConfig := &pkgconfig.VirtualClusterConfig{}
+		vcConfig.Sync.ToHost.GatewayAPI.Gateways.Enabled = true
+		pClient := testingutil.NewFakeClient(scheme.Scheme)
+		vClient := testingutil.NewFakeClient(scheme.Scheme, &gatewayv1.GatewayClass{ObjectMeta: metav1.ObjectMeta{Name: "tenant-class"}})
+		registerCtx := syncertesting.NewFakeRegisterContext(vcConfig, pClient, vClient)
+		syncCtx, object := syncertesting.FakeStartSyncer(t, registerCtx, NewToHost)
+		syncer := object.(*tenantGatewaySyncer)
+
+		if _, err := syncer.SyncToHost(syncCtx, synccontext.NewSyncToHostEvent(newVirtual())); err != nil {
+			t.Fatalf("sync tenant Gateway to host: %v", err)
+		}
+		if got := hostSecretTemplate(t, pClient); got != clean {
+			t.Fatalf("expected host secret template %s, got %s", clean, got)
+		}
+	})
+
+	t.Run("update cleans up a host Gateway an older version synced with the owner label", func(t *testing.T) {
+		vcConfig := &pkgconfig.VirtualClusterConfig{}
+		vcConfig.Sync.ToHost.GatewayAPI.Gateways.Enabled = true
+		host := &gatewayv1.Gateway{ObjectMeta: metav1.ObjectMeta{
+			Namespace: hostName.Namespace,
+			Name:      hostName.Name,
+			Labels:    map[string]string{translate.MarkerLabel: translate.VClusterName},
+			Annotations: map[string]string{
+				translate.NameAnnotation:                      "edge",
+				translate.NamespaceAnnotation:                 "team-a",
+				translate.CertManagerSecretTemplateAnnotation: withOwner,
+			},
+		}}
+		virtual := newVirtual()
+		pClient := testingutil.NewFakeClient(scheme.Scheme, host)
+		vClient := testingutil.NewFakeClient(scheme.Scheme, virtual, &gatewayv1.GatewayClass{ObjectMeta: metav1.ObjectMeta{Name: "tenant-class"}})
+		registerCtx := syncertesting.NewFakeRegisterContext(vcConfig, pClient, vClient)
+		syncCtx, object := syncertesting.FakeStartSyncer(t, registerCtx, NewToHost)
+		syncer := object.(*tenantGatewaySyncer)
+
+		if _, err := syncer.Sync(syncCtx, synccontext.NewSyncEvent(host, virtual)); err != nil {
+			t.Fatalf("sync managed host Gateway: %v", err)
+		}
+		if got := hostSecretTemplate(t, pClient); got != clean {
+			t.Fatalf("expected host secret template %s, got %s", clean, got)
+		}
+		gotVirtual := &gatewayv1.Gateway{}
+		if err := vClient.Get(context.Background(), types.NamespacedName{Namespace: "team-a", Name: "edge"}, gotVirtual); err != nil {
+			t.Fatalf("get virtual Gateway: %v", err)
+		}
+		if got := gotVirtual.Annotations[translate.CertManagerSecretTemplateAnnotation]; got != withOwner {
+			t.Fatalf("expected virtual secret template to stay %s, got %s", withOwner, got)
+		}
+	})
+}
