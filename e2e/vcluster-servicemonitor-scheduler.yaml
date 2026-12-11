@@ -1,0 +1,19 @@
+controlPlane:
+  distro:
+    k8s:
+      scheduler:
+        enabled: true
+  serviceMonitor:
+    enabled: true
+    interval: 5s
+  statefulSet:
+    image:
+      registry: ""
+      repository: {{.Repository}}
+      tag: {{.Tag}}
+sync:
+  fromHost:
+    nodes:
+      enabled: true
+      selector:
+        all: true
