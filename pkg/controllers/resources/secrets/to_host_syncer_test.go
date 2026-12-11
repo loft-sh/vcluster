@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/loft-sh/vcluster/pkg/syncer/synccontext"
@@ -12,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func newFakeSyncer(t *testing.T, ctx *synccontext.RegisterContext) (*synccontext.SyncContext, syncer.Object) {
@@ -60,6 +62,42 @@ func TestSync(t *testing.T) {
 		ObjectMeta: syncedSecret.ObjectMeta,
 		Data:       updatedSecret.Data,
 	}
+	// a tenant labels its Secret like a Helm release record of the vcluster release
+	helmLabeledSecret := baseSecret.DeepCopy()
+	helmLabeledSecret.Labels = map[string]string{
+		translate.HelmOwnerLabel: "helm",
+		"name":                   "my-vc",
+	}
+	helmLabeledSecret.Type = "helm.sh/release.v1"
+	// the host copy keeps the tenant's other labels, but never the owner label
+	syncedHelmLabeledSecret := syncedSecret.DeepCopy()
+	syncedHelmLabeledSecret.Labels = map[string]string{
+		translate.NamespaceLabel: baseSecret.Namespace,
+		"name":                   "my-vc",
+	}
+	syncedHelmLabeledSecret.Type = helmLabeledSecret.Type
+	// a host copy an older version synced with the raw owner label
+	legacyHelmLabeledSecret := syncedHelmLabeledSecret.DeepCopy()
+	legacyHelmLabeledSecret.Labels[translate.HelmOwnerLabel] = "helm"
+	// set explicitly, because the test fixtures leave out the marker label vCluster puts on the host objects it creates
+	legacyHelmLabeledSecret.Labels[translate.MarkerLabel] = translate.VClusterName
+	// a Helm release record created on the host, without the marker label, and imported into the virtual cluster
+	importedHelmRecordLabels := map[string]string{
+		translate.HelmOwnerLabel: "helm",
+		"name":                   "host-release",
+		"status":                 "deployed",
+	}
+	importedHelmRecordSecret := syncedHelmLabeledSecret.DeepCopy()
+	importedHelmRecordSecret.Labels = maps.Clone(importedHelmRecordLabels)
+	virtualImportedHelmRecordSecret := helmLabeledSecret.DeepCopy()
+	virtualImportedHelmRecordSecret.Labels = maps.Clone(importedHelmRecordLabels)
+	markedVirtualImportedHelmRecordSecret := virtualImportedHelmRecordSecret.DeepCopy()
+	markedVirtualImportedHelmRecordSecret.Labels[translate.MarkerLabel] = translate.VClusterName
+	// the same Secret before the tenant added the Helm labels, and its host copy
+	unlabeledHelmSecret := helmLabeledSecret.DeepCopy()
+	unlabeledHelmSecret.Labels = nil
+	syncedUnlabeledHelmSecret := syncedHelmLabeledSecret.DeepCopy()
+	delete(syncedUnlabeledHelmSecret.Labels, "name")
 	basePod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "test",
@@ -135,6 +173,129 @@ func TestSync(t *testing.T) {
 			},
 		},
 		{
+			Name: "Helm owner label is not copied to a new host secret",
+			InitialVirtualState: []runtime.Object{
+				helmLabeledSecret,
+				basePod,
+			},
+			ExpectedPhysicalState: map[schema.GroupVersionKind][]runtime.Object{
+				corev1.SchemeGroupVersion.WithKind("Secret"): {
+					syncedHelmLabeledSecret,
+				},
+			},
+			Sync: func(ctx *synccontext.RegisterContext) {
+				syncContext, syncer := newFakeSyncer(t, ctx)
+				_, err := syncer.(*secretSyncer).SyncToHost(syncContext, synccontext.NewSyncToHostEvent(helmLabeledSecret.DeepCopy()))
+				assert.NilError(t, err)
+				assertNoHelmReleaseRecords(t, syncContext, "test", "my-vc")
+			},
+		},
+		{
+			Name: "Helm owner label added later is not copied to the host secret",
+			InitialVirtualState: []runtime.Object{
+				helmLabeledSecret,
+				basePod,
+			},
+			InitialPhysicalState: []runtime.Object{
+				syncedUnlabeledHelmSecret,
+			},
+			ExpectedPhysicalState: map[schema.GroupVersionKind][]runtime.Object{
+				corev1.SchemeGroupVersion.WithKind("Secret"): {
+					syncedHelmLabeledSecret,
+				},
+			},
+			Sync: func(ctx *synccontext.RegisterContext) {
+				syncContext, syncer := newFakeSyncer(t, ctx)
+				_, err := syncer.(*secretSyncer).Sync(syncContext, synccontext.NewSyncEventWithOld(syncedUnlabeledHelmSecret.DeepCopy(), syncedUnlabeledHelmSecret.DeepCopy(), unlabeledHelmSecret.DeepCopy(), helmLabeledSecret.DeepCopy()))
+				assert.NilError(t, err)
+				assertNoHelmReleaseRecords(t, syncContext, "test", "my-vc")
+			},
+		},
+		{
+			Name: "Helm owner label is dropped from a host secret synced by an older version",
+			InitialVirtualState: []runtime.Object{
+				helmLabeledSecret,
+				basePod,
+			},
+			InitialPhysicalState: []runtime.Object{
+				legacyHelmLabeledSecret,
+			},
+			ExpectedVirtualState: map[schema.GroupVersionKind][]runtime.Object{
+				corev1.SchemeGroupVersion.WithKind("Secret"): {
+					helmLabeledSecret,
+				},
+			},
+			ExpectedPhysicalState: map[schema.GroupVersionKind][]runtime.Object{
+				corev1.SchemeGroupVersion.WithKind("Secret"): {
+					syncedHelmLabeledSecret,
+				},
+			},
+			Sync: func(ctx *synccontext.RegisterContext) {
+				syncContext, syncer := newFakeSyncer(t, ctx)
+				// nothing changed since the last sync, as after a restart once the caches are filled
+				_, err := syncer.(*secretSyncer).Sync(syncContext, synccontext.NewSyncEventWithOld(legacyHelmLabeledSecret.DeepCopy(), legacyHelmLabeledSecret.DeepCopy(), helmLabeledSecret.DeepCopy(), helmLabeledSecret.DeepCopy()))
+				assert.NilError(t, err)
+				assertNoHelmReleaseRecords(t, syncContext, "test", "my-vc")
+			},
+		},
+		{
+			Name: "Helm owner label is kept on an imported host secret when the tenant adds the marker label",
+			InitialVirtualState: []runtime.Object{
+				markedVirtualImportedHelmRecordSecret,
+				basePod,
+			},
+			InitialPhysicalState: []runtime.Object{
+				importedHelmRecordSecret,
+			},
+			Sync: func(ctx *synccontext.RegisterContext) {
+				syncContext, syncer := newFakeSyncer(t, ctx)
+				// the tenant labels the imported record with the marker label, so it looks like vCluster created it
+				_, err := syncer.(*secretSyncer).Sync(syncContext, synccontext.NewSyncEventWithOld(importedHelmRecordSecret.DeepCopy(), importedHelmRecordSecret.DeepCopy(), virtualImportedHelmRecordSecret.DeepCopy(), markedVirtualImportedHelmRecordSecret.DeepCopy()))
+				assert.NilError(t, err)
+
+				pSecret := &corev1.Secret{}
+				err = syncContext.HostClient.Get(syncContext, client.ObjectKeyFromObject(importedHelmRecordSecret), pSecret)
+				assert.NilError(t, err)
+				// the marker label is translated on the way to the host, so the record keeps its owner label
+				assert.Equal(t, pSecret.Labels[translate.HelmOwnerLabel], "helm", "imported Helm release record lost its owner label: %v", pSecret.Labels)
+				_, found := pSecret.Labels[translate.MarkerLabel]
+				assert.Assert(t, !found, "the tenant set the marker label on the host record: %v", pSecret.Labels)
+				assert.Equal(t, pSecret.Labels[translate.HostLabel(translate.MarkerLabel)], translate.VClusterName)
+			},
+		},
+		{
+			Name: "Helm owner label is kept on an imported host secret",
+			InitialVirtualState: []runtime.Object{
+				virtualImportedHelmRecordSecret,
+				basePod,
+			},
+			InitialPhysicalState: []runtime.Object{
+				importedHelmRecordSecret,
+			},
+			ExpectedVirtualState: map[schema.GroupVersionKind][]runtime.Object{
+				corev1.SchemeGroupVersion.WithKind("Secret"): {
+					virtualImportedHelmRecordSecret,
+				},
+			},
+			ExpectedPhysicalState: map[schema.GroupVersionKind][]runtime.Object{
+				corev1.SchemeGroupVersion.WithKind("Secret"): {
+					importedHelmRecordSecret,
+				},
+			},
+			Sync: func(ctx *synccontext.RegisterContext) {
+				syncContext, syncer := newFakeSyncer(t, ctx)
+				// every virtual label is treated as added, as on the first sync after the import
+				_, err := syncer.(*secretSyncer).Sync(syncContext, synccontext.NewSyncEventWithOld(importedHelmRecordSecret.DeepCopy(), importedHelmRecordSecret.DeepCopy(), unlabeledHelmSecret.DeepCopy(), virtualImportedHelmRecordSecret.DeepCopy()))
+				assert.NilError(t, err)
+
+				// Helm on the host still finds the release record
+				list := &corev1.SecretList{}
+				err = syncContext.HostClient.List(syncContext, list, client.InNamespace("test"), client.MatchingLabels{translate.HelmOwnerLabel: "helm", "name": "host-release"})
+				assert.NilError(t, err)
+				assert.Equal(t, len(list.Items), 1, "imported Helm release record lost its owner label")
+			},
+		},
+		{
 			Name: "Remove unused secret",
 			InitialVirtualState: []runtime.Object{
 				updatedSecret,
@@ -152,4 +313,14 @@ func TestSync(t *testing.T) {
 			},
 		},
 	})
+}
+
+// assertNoHelmReleaseRecords asserts that Helm on the host finds no Secret it would read as a revision of the release
+func assertNoHelmReleaseRecords(t *testing.T, ctx *synccontext.SyncContext, namespace, release string) {
+	t.Helper()
+
+	list := &corev1.SecretList{}
+	err := ctx.HostClient.List(ctx, list, client.InNamespace(namespace), client.MatchingLabels{translate.HelmOwnerLabel: "helm", "name": release})
+	assert.NilError(t, err)
+	assert.Equal(t, len(list.Items), 0, "host secrets selected as Helm release records: %v", list.Items)
 }
