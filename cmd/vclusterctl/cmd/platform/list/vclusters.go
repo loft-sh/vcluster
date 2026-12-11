@@ -54,5 +54,8 @@ vcluster platform list vclusters
 }
 
 func (cmd *VClustersCmd) Run(ctx context.Context) error {
+	if err := flags.ValidateOutputFormat(cmd.Output); err != nil {
+		return err
+	}
 	return cli.ListPlatform(ctx, &cmd.ListOptions, cmd.GlobalFlags, cmd.log, cmd.Project, cmd.owner)
 }

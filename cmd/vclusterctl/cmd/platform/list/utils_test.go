@@ -8,7 +8,9 @@ import (
 	"testing"
 
 	"github.com/loft-sh/log"
+	"github.com/loft-sh/vcluster/pkg/cli/flags"
 	"github.com/sirupsen/logrus"
+	"github.com/spf13/cobra"
 	"gotest.tools/v3/assert"
 )
 
@@ -74,6 +76,64 @@ func TestPrintData(t *testing.T) {
 		assert.Assert(t, strings.Contains(nonEmpty[2], "test-project1"))
 		assert.Assert(t, strings.Contains(nonEmpty[3], "test-project2"))
 	})
+}
+
+func TestPrintDataEmptyJSONIsArray(t *testing.T) {
+	tmpFile, err := os.CreateTemp("", "printdata_empty_*.log")
+	assert.NilError(t, err)
+	defer os.Remove(tmpFile.Name())
+	defer tmpFile.Close()
+	logger := log.NewStreamLogger(tmpFile, tmpFile, logrus.InfoLevel)
+
+	err = PrintData(logger, "json", []string{"Project"}, []map[string]string{}, func(item map[string]string) []string {
+		return []string{item["Name"]}
+	})
+	assert.NilError(t, err)
+
+	content, err := os.ReadFile(tmpFile.Name())
+	assert.NilError(t, err)
+	assert.Equal(t, strings.TrimSpace(string(content)), "[]")
+}
+
+func TestPrintDataRejectsUnknownFormat(t *testing.T) {
+	logger := log.NewStreamLogger(os.Stdout, os.Stderr, logrus.InfoLevel)
+	err := PrintData(logger, "yaml", []string{"Project"}, []map[string]string{{"Name": "p"}}, func(item map[string]string) []string {
+		return []string{item["Name"]}
+	})
+	assert.ErrorContains(t, err, "unsupported output format")
+}
+
+func TestPrintRowsJSON(t *testing.T) {
+	tmpFile, err := os.CreateTemp("", "printrows_*.log")
+	assert.NilError(t, err)
+	defer os.Remove(tmpFile.Name())
+	defer tmpFile.Close()
+	logger := log.NewStreamLogger(tmpFile, tmpFile, logrus.InfoLevel)
+
+	rows := [][]string{{"c1", "3d"}, {"c2", "5h"}}
+	assert.NilError(t, PrintRows(logger, "json", []string{"Cluster", "Age"}, rows))
+
+	content, err := os.ReadFile(tmpFile.Name())
+	assert.NilError(t, err)
+	var actual []map[string]string
+	assert.NilError(t, json.Unmarshal(content, &actual))
+	assert.DeepEqual(t, actual, []map[string]string{
+		{"Cluster": "c1", "Age": "3d"},
+		{"Cluster": "c2", "Age": "5h"},
+	})
+}
+
+func TestOutputFlagRegisteredOnAllListCommands(t *testing.T) {
+	globalFlags := &flags.GlobalFlags{}
+	for _, c := range []*cobra.Command{
+		newClustersCmd(globalFlags),
+		newTeamsCmd(globalFlags),
+		newNamespacesCmd(globalFlags),
+		newSecretsCmd(globalFlags),
+		newProjectsCmd(globalFlags),
+	} {
+		assert.Assert(t, c.Flags().Lookup("output") != nil, "%s has no --output flag", c.Name())
+	}
 }
 
 func filterNonEmpty(lines []string) []string {
