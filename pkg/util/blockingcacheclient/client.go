@@ -97,6 +97,12 @@ func (c *CacheClient) blockCreate(ctx context.Context, obj client.Object) error 
 }
 
 func (c *CacheClient) blockUpdate(ctx context.Context, obj client.Object) error {
+	// Skip waiting when the write response carries no resource version (matching
+	// blockApply); polling would otherwise run until timeout.
+	if obj.GetResourceVersion() == "" {
+		return nil
+	}
+
 	return c.poll(ctx, obj, func(newObj client.Object, oldAccessor metav1.Object) (bool, error) {
 		err := c.Client.Get(ctx, types.NamespacedName{Namespace: oldAccessor.GetNamespace(), Name: oldAccessor.GetName()}, newObj)
 		if err != nil {
@@ -114,7 +120,7 @@ func (c *CacheClient) blockUpdate(ctx context.Context, obj client.Object) error 
 			return false, err
 		}
 
-		return oldAccessor.GetUID() != newAccessor.GetUID() || newAccessor.GetResourceVersion() >= oldAccessor.GetResourceVersion(), nil
+		return resourceVersionReached(newAccessor.GetResourceVersion(), oldAccessor.GetResourceVersion()), nil
 	})
 }
 
@@ -222,9 +228,9 @@ func (c *CacheClient) blockApply(ctx context.Context, obj runtime.ApplyConfigura
 // resourceVersionReached reports whether the cache has observed the write that
 // returned the given resource version. kube-apiserver versions are a global
 // decimal counter, so those compare numerically, which also settles a delete
-// and recreate: an older incarnation has a lower version, a replacement
-// written after the apply a higher one. Any other version is opaque, and the
-// only ordering-free evidence is the cache serving exactly that version.
+// and recreate: an older incarnation has a lower version, while a replacement
+// created after the write has a higher one. Any other version is opaque, and
+// the only ordering-free evidence is the cache serving exactly that version.
 func resourceVersionReached(cached, returned string) bool {
 	cachedRV, cachedErr := strconv.ParseUint(cached, 10, 64)
 	returnedRV, returnedErr := strconv.ParseUint(returned, 10, 64)
