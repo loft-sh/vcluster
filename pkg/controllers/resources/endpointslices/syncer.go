@@ -156,10 +156,12 @@ func (s *endpointSliceSyncer) Sync(ctx *synccontext.SyncContext, event *synccont
 	// bi-directional sync of annotations and labels
 	event.Virtual.Annotations, event.Host.Annotations = translate.AnnotationsBidirectionalUpdate(event, s.excludedAnnotations...)
 	// the service-name label is excluded from the bi-directional merge and always derived from the virtual
-	// object, otherwise a tenant could point the host EndpointSlice at an arbitrary host service
+	// object, otherwise a tenant could point the host EndpointSlice at an arbitrary host service.
+	// Remember the host object's own label, it is the fallback when the name mapping is unavailable.
+	existingHostServiceName := event.Host.Labels[translate.K8sServiceNameLabel]
 	event.Virtual.Labels, event.Host.Labels = translate.LabelsBidirectionalUpdate(event, translate.K8sServiceNameLabel)
 	// assign only on success: the deferred patch still runs on error and would otherwise clear every host label
-	hostLabels, err := s.translateServiceNameLabel(ctx, event.Virtual, event.Host.Namespace, event.Host.Labels)
+	hostLabels, err := s.translateServiceNameLabel(ctx, event.Virtual, event.Host.Namespace, event.Host.Labels, existingHostServiceName)
 	if err != nil {
 		return ctrl.Result{}, err
 	}

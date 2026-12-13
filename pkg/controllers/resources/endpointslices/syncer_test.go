@@ -192,7 +192,7 @@ func TestExistingEndpointSlices(t *testing.T) {
 			Sync: func(ctx *synccontext.RegisterContext) {
 				// ReconcileStart already skips the slice in this case, so the label translation is called directly
 				syncCtx, fakeSyncer := newFakeSyncer(t, ctx)
-				hostLabels, err := fakeSyncer.translateServiceNameLabel(syncCtx, vEndpointSlice, foreignPService.Namespace, map[string]string{translate.K8sServiceNameLabel: "raw"})
+				hostLabels, err := fakeSyncer.translateServiceNameLabel(syncCtx, vEndpointSlice, foreignPService.Namespace, map[string]string{translate.K8sServiceNameLabel: "raw"}, "raw")
 				assert.NilError(t, err)
 				_, found := hostLabels[translate.K8sServiceNameLabel]
 				assert.Assert(t, !found, "service-name label set for a host service of another virtual service: %v", hostLabels)
@@ -212,13 +212,13 @@ func TestExistingEndpointSlices(t *testing.T) {
 				// the host service is vCluster's own copy, but the label only names a service in the namespace of
 				// the host EndpointSlice, so a slice in "other" must not be attached to a service named like it there
 				hostLabels := map[string]string{translate.K8sServiceNameLabel: "raw"}
-				hostLabels, err := fakeSyncer.translateServiceNameLabel(syncCtx, vEndpointSlice, "other", hostLabels)
+				hostLabels, err := fakeSyncer.translateServiceNameLabel(syncCtx, vEndpointSlice, "other", hostLabels, "raw")
 				assert.NilError(t, err)
 				_, found := hostLabels[translate.K8sServiceNameLabel]
 				assert.Assert(t, !found, "service-name label set for a host service in another namespace: %v", hostLabels)
 
 				// in the namespace of the host service the label is set
-				hostLabels, err = fakeSyncer.translateServiceNameLabel(syncCtx, vEndpointSlice, pService.Namespace, nil)
+				hostLabels, err = fakeSyncer.translateServiceNameLabel(syncCtx, vEndpointSlice, pService.Namespace, nil, "")
 				assert.NilError(t, err)
 				assert.Equal(t, hostLabels[translate.K8sServiceNameLabel], pService.Name)
 			},
