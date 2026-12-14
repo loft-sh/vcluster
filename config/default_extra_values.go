@@ -17,8 +17,8 @@ const (
 
 // K8SVersionMap holds the supported k8s api servers
 var K8SVersionMap = map[string]string{
-	"1.36": "ghcr.io/loft-sh/kubernetes:v1.36.6",
-	"1.35": "ghcr.io/loft-sh/kubernetes:v1.35.10",
+	"1.36": "ghcr.io/loft-sh/kubernetes:v1.36.8",
+	"1.35": "ghcr.io/loft-sh/kubernetes:v1.35.12",
 }
 
 // K8SEtcdVersionMap holds the supported etcd
