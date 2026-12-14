@@ -1,0 +1,9 @@
+controlPlane:
+  serviceMonitor:
+    enabled: false
+    interval: 5s
+  statefulSet:
+    image:
+      registry: ""
+      repository: {{.Repository}}
+      tag: {{.Tag}}
