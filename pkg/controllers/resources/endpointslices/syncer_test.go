@@ -16,6 +16,7 @@ import (
 	"gotest.tools/assert"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -671,6 +672,233 @@ func TestSync(t *testing.T) {
 				},
 			},
 			Sync: reconcileStart,
+		},
+		{
+			// ENGCP-2206: the host copy deleted while the service was missing stayed in the object cache, so the
+			// next sync took it for a host object someone deleted and deleted the tenant's EndpointSlice
+			Name: "Tenant EndpointSlice relabelled to a missing service and back to a valid service is kept and synced again",
+			InitialVirtualState: []runtime.Object{
+				baseEndpointSlice,
+				&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "test-svc", Namespace: baseEndpointSlice.Namespace}},
+				&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: baseEndpointSlice.Namespace}},
+			},
+			InitialPhysicalState: []runtime.Object{
+				testSvcHostService,
+				otherHostService,
+			},
+			ExpectedVirtualState: map[schema.GroupVersionKind][]runtime.Object{
+				discoveryv1.SchemeGroupVersion.WithKind("EndpointSlice"): {
+					retargetedEndpointSlice,
+				},
+			},
+			ExpectedPhysicalState: map[schema.GroupVersionKind][]runtime.Object{
+				discoveryv1.SchemeGroupVersion.WithKind("EndpointSlice"): {
+					syncedRetargetedEndpointSlice,
+				},
+			},
+			Sync: func(ctx *synccontext.RegisterContext) {
+				_, fakeSyncer := newFakeSyncer(t, ctx)
+				syncController, err := syncer.NewSyncController(ctx, fakeSyncer)
+				assert.NilError(t, err)
+
+				vKey := types.NamespacedName{Namespace: baseEndpointSlice.Namespace, Name: baseEndpointSlice.Name}
+				hKey := types.NamespacedName{Namespace: syncedSnapshot.Namespace, Name: syncedSnapshot.Name}
+				reconcile := func() {
+					_, err := syncController.Reconcile(ctx, ctrl.Request{NamespacedName: vKey})
+					assert.NilError(t, err)
+				}
+				relabel := func(service string) {
+					vEps := &discoveryv1.EndpointSlice{}
+					assert.NilError(t, ctx.VirtualManager.GetClient().Get(ctx, vKey, vEps))
+					vEps.Labels[translate.K8sServiceNameLabel] = service
+					assert.NilError(t, ctx.VirtualManager.GetClient().Update(ctx, vEps))
+				}
+
+				// the host copy is created for the valid service
+				reconcile()
+				assert.NilError(t, ctx.HostManager.GetClient().Get(ctx, hKey, &discoveryv1.EndpointSlice{}))
+
+				// the host copy is deleted while the service does not exist
+				relabel("other-invalid")
+				reconcile()
+				err = ctx.HostManager.GetClient().Get(ctx, hKey, &discoveryv1.EndpointSlice{})
+				assert.Assert(t, kerrors.IsNotFound(err), "expected host copy to be deleted, got %v", err)
+
+				// the host copy is created again once the label names a valid service
+				relabel("other")
+				reconcile()
+			},
+		},
+		{
+			// the same as above, but the host copy is deleted because the tenant service gets a selector
+			Name: "Tenant EndpointSlice is kept and synced again after its service gets a selector and loses it again",
+			InitialVirtualState: []runtime.Object{
+				baseEndpointSlice,
+				&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "test-svc", Namespace: baseEndpointSlice.Namespace}},
+			},
+			InitialPhysicalState: []runtime.Object{
+				testSvcHostService,
+			},
+			ExpectedVirtualState: map[schema.GroupVersionKind][]runtime.Object{
+				discoveryv1.SchemeGroupVersion.WithKind("EndpointSlice"): {
+					baseEndpointSlice,
+				},
+			},
+			ExpectedPhysicalState: map[schema.GroupVersionKind][]runtime.Object{
+				discoveryv1.SchemeGroupVersion.WithKind("EndpointSlice"): {
+					syncedSnapshot,
+				},
+			},
+			Sync: func(ctx *synccontext.RegisterContext) {
+				_, fakeSyncer := newFakeSyncer(t, ctx)
+				syncController, err := syncer.NewSyncController(ctx, fakeSyncer)
+				assert.NilError(t, err)
+
+				vKey := types.NamespacedName{Namespace: baseEndpointSlice.Namespace, Name: baseEndpointSlice.Name}
+				hKey := types.NamespacedName{Namespace: syncedSnapshot.Namespace, Name: syncedSnapshot.Name}
+				svcKey := types.NamespacedName{Namespace: baseEndpointSlice.Namespace, Name: "test-svc"}
+				reconcile := func() {
+					_, err := syncController.Reconcile(ctx, ctrl.Request{NamespacedName: vKey})
+					assert.NilError(t, err)
+				}
+				setSelector := func(selector map[string]string) {
+					svc := &corev1.Service{}
+					assert.NilError(t, ctx.VirtualManager.GetClient().Get(ctx, svcKey, svc))
+					svc.Spec.Selector = selector
+					assert.NilError(t, ctx.VirtualManager.GetClient().Update(ctx, svc))
+				}
+
+				// the host copy is created for the service without a selector
+				reconcile()
+				assert.NilError(t, ctx.HostManager.GetClient().Get(ctx, hKey, &discoveryv1.EndpointSlice{}))
+
+				// the host copy is deleted while Kubernetes manages the endpoints of the service
+				setSelector(map[string]string{"app": "test"})
+				reconcile()
+				err = ctx.HostManager.GetClient().Get(ctx, hKey, &discoveryv1.EndpointSlice{})
+				assert.Assert(t, kerrors.IsNotFound(err), "expected host copy to be deleted, got %v", err)
+
+				// the host copy is created again once the service has no selector
+				setSelector(nil)
+				reconcile()
+			},
+		},
+		{
+			// the same as above, but the host copy is deleted because the tenant removes the service-name label
+			Name: "Tenant EndpointSlice is kept and synced again after its service-name label is removed and added back",
+			InitialVirtualState: []runtime.Object{
+				baseEndpointSlice,
+				&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "test-svc", Namespace: baseEndpointSlice.Namespace}},
+			},
+			InitialPhysicalState: []runtime.Object{
+				testSvcHostService,
+			},
+			ExpectedVirtualState: map[schema.GroupVersionKind][]runtime.Object{
+				discoveryv1.SchemeGroupVersion.WithKind("EndpointSlice"): {
+					baseEndpointSlice,
+				},
+			},
+			ExpectedPhysicalState: map[schema.GroupVersionKind][]runtime.Object{
+				discoveryv1.SchemeGroupVersion.WithKind("EndpointSlice"): {
+					syncedSnapshot,
+				},
+			},
+			Sync: func(ctx *synccontext.RegisterContext) {
+				_, fakeSyncer := newFakeSyncer(t, ctx)
+				syncController, err := syncer.NewSyncController(ctx, fakeSyncer)
+				assert.NilError(t, err)
+
+				vKey := types.NamespacedName{Namespace: baseEndpointSlice.Namespace, Name: baseEndpointSlice.Name}
+				hKey := types.NamespacedName{Namespace: syncedSnapshot.Namespace, Name: syncedSnapshot.Name}
+				reconcile := func() error {
+					_, err := syncController.Reconcile(ctx, ctrl.Request{NamespacedName: vKey})
+					return err
+				}
+				setLabel := func(service string) {
+					vEps := &discoveryv1.EndpointSlice{}
+					assert.NilError(t, ctx.VirtualManager.GetClient().Get(ctx, vKey, vEps))
+					if service == "" {
+						delete(vEps.Labels, translate.K8sServiceNameLabel)
+					} else {
+						if vEps.Labels == nil {
+							vEps.Labels = map[string]string{}
+						}
+						vEps.Labels[translate.K8sServiceNameLabel] = service
+					}
+					assert.NilError(t, ctx.VirtualManager.GetClient().Update(ctx, vEps))
+				}
+
+				// the host copy is created for the labelled slice
+				assert.NilError(t, reconcile())
+				assert.NilError(t, ctx.HostManager.GetClient().Get(ctx, hKey, &discoveryv1.EndpointSlice{}))
+
+				// the host copy is deleted while the label is missing, and ReconcileStart reports the missing label
+				setLabel("")
+				assert.ErrorContains(t, reconcile(), "unable to retrieve label")
+				err = ctx.HostManager.GetClient().Get(ctx, hKey, &discoveryv1.EndpointSlice{})
+				assert.Assert(t, kerrors.IsNotFound(err), "expected host copy to be deleted, got %v", err)
+
+				// the host copy is created again once the label is back
+				setLabel("test-svc")
+				assert.NilError(t, reconcile())
+			},
+		},
+		{
+			// the same as above, but the host copy is deleted because the tenant deletes its EndpointSlice and then
+			// creates it again under the same name, before the object cache cleanup runs
+			Name: "Tenant EndpointSlice deleted and created again under the same name is kept and synced again",
+			InitialVirtualState: []runtime.Object{
+				// the fake client starts objects it creates later at resource version 1, while an API server only
+				// counts up, so the first slice starts there too, or the cached first slice makes the sync controller
+				// requeue the second one as outdated
+				func() *discoveryv1.EndpointSlice {
+					eps := baseEndpointSlice.DeepCopy()
+					eps.ResourceVersion = "1"
+					return eps
+				}(),
+				&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "test-svc", Namespace: baseEndpointSlice.Namespace}},
+			},
+			InitialPhysicalState: []runtime.Object{
+				testSvcHostService,
+			},
+			ExpectedVirtualState: map[schema.GroupVersionKind][]runtime.Object{
+				discoveryv1.SchemeGroupVersion.WithKind("EndpointSlice"): {
+					baseEndpointSlice,
+				},
+			},
+			ExpectedPhysicalState: map[schema.GroupVersionKind][]runtime.Object{
+				discoveryv1.SchemeGroupVersion.WithKind("EndpointSlice"): {
+					syncedSnapshot,
+				},
+			},
+			Sync: func(ctx *synccontext.RegisterContext) {
+				_, fakeSyncer := newFakeSyncer(t, ctx)
+				syncController, err := syncer.NewSyncController(ctx, fakeSyncer)
+				assert.NilError(t, err)
+
+				vKey := types.NamespacedName{Namespace: baseEndpointSlice.Namespace, Name: baseEndpointSlice.Name}
+				hKey := types.NamespacedName{Namespace: syncedSnapshot.Namespace, Name: syncedSnapshot.Name}
+				reconcile := func() {
+					_, err := syncController.Reconcile(ctx, ctrl.Request{NamespacedName: vKey})
+					assert.NilError(t, err)
+				}
+
+				// the host copy is created for the tenant's EndpointSlice
+				reconcile()
+				assert.NilError(t, ctx.HostManager.GetClient().Get(ctx, hKey, &discoveryv1.EndpointSlice{}))
+
+				// the host copy is deleted with the tenant's EndpointSlice
+				vEps := &discoveryv1.EndpointSlice{}
+				assert.NilError(t, ctx.VirtualManager.GetClient().Get(ctx, vKey, vEps))
+				assert.NilError(t, ctx.VirtualManager.GetClient().Delete(ctx, vEps))
+				reconcile()
+				err = ctx.HostManager.GetClient().Get(ctx, hKey, &discoveryv1.EndpointSlice{})
+				assert.Assert(t, kerrors.IsNotFound(err), "expected host copy to be deleted, got %v", err)
+
+				// the host copy is created again for the EndpointSlice the tenant created again
+				assert.NilError(t, ctx.VirtualManager.GetClient().Create(ctx, baseEndpointSlice.DeepCopy()))
+				reconcile()
+			},
 		},
 		{
 			Name: "Don't sync default/kubernetes endpointSlice",
