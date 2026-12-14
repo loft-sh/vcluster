@@ -121,13 +121,17 @@ func PVCSyncSpec() {
 				})
 
 				By("Verifying PVC status matches between vCluster and host", func() {
-					vpvc, err := vClusterClient.CoreV1().PersistentVolumeClaims(nsName).Get(ctx, pvcName, metav1.GetOptions{})
-					Expect(err).To(Succeed())
-
 					hostPvcName := translate.SingleNamespaceHostName(pvcName, nsName, vClusterName)
-					pvc, err := hostClient.CoreV1().PersistentVolumeClaims(hostNS).Get(ctx, hostPvcName, metav1.GetOptions{})
-					Expect(err).To(Succeed())
-					Expect(vpvc.Status).To(Equal(pvc.Status))
+					// The syncer copies the host PVC status to the virtual PVC asynchronously, so
+					// right after binding a condition such as Unused can still differ between the
+					// two sides. Read both PVCs fresh on every attempt until the copy has landed.
+					Eventually(func(g Gomega) {
+						vpvc, err := vClusterClient.CoreV1().PersistentVolumeClaims(nsName).Get(ctx, pvcName, metav1.GetOptions{})
+						g.Expect(err).To(Succeed())
+						pvc, err := hostClient.CoreV1().PersistentVolumeClaims(hostNS).Get(ctx, hostPvcName, metav1.GetOptions{})
+						g.Expect(err).To(Succeed())
+						g.Expect(vpvc.Status).To(Equal(pvc.Status))
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeout).Should(Succeed())
 				})
 
 				// Read the PV name before deleting the PVC
