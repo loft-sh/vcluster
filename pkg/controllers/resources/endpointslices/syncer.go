@@ -209,6 +209,8 @@ func (s *endpointSliceSyncer) ReconcileStart(ctx *synccontext.SyncContext, req c
 			if err != nil {
 				return true, fmt.Errorf("error deleting endpointSlice from host %s: %w", eps.Name, err)
 			}
+			// the tenant may create an EndpointSlice under the same name again before the object cache cleanup runs
+			forgetHostEndpointSlice(ctx, hostEps)
 			return true, nil
 		}
 
@@ -266,6 +268,7 @@ func (s *endpointSliceSyncer) ReconcileStart(ctx *synccontext.SyncContext, req c
 			if err != nil {
 				return true, fmt.Errorf("error deleting endpointSlice %s/%s: %w", endpointSlice.Namespace, endpointSlice.Name, err)
 			}
+			forgetHostEndpointSlice(ctx, endpointSlice)
 		}
 
 		return true, nil
@@ -319,5 +322,16 @@ func (s *endpointSliceSyncer) deleteManagedHostEndpointSlice(ctx *synccontext.Sy
 		return fmt.Errorf("error deleting host endpointSlice %s/%s: %w", hostEps.Namespace, hostEps.Name, err)
 	}
 
+	forgetHostEndpointSlice(ctx, hostEps)
 	return nil
+}
+
+// forgetHostEndpointSlice removes a host EndpointSlice that ReconcileStart deleted from the object cache.
+// ReconcileStart skips the object cache update, so the cache would keep the deleted host copy while the virtual
+// object exists. Once the slice syncs again, SyncToHost would then see the cached copy as a host object someone
+// else deleted and delete the tenant's EndpointSlice instead of creating its host copy again.
+func forgetHostEndpointSlice(ctx *synccontext.SyncContext, hostEps *discoveryv1.EndpointSlice) {
+	if ctx.ObjectCache != nil {
+		ctx.ObjectCache.Host().Delete(hostEps)
+	}
 }
