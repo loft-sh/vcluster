@@ -508,6 +508,7 @@ deploy:
   cni:
     flannel:
       enabled: true
+      tolerations: []
   csi:
     kubeVirt:
       enabled: false

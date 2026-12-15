@@ -713,6 +713,9 @@ type CNIFlannel struct {
 
 	// ImagePullPolicy is the policy how to pull the image.
 	ImagePullPolicy string `json:"imagePullPolicy,omitempty"`
+
+	// Tolerations sets extra tolerations for the Flannel DaemonSet. They are added to the default toleration, which tolerates every NoSchedule taint.
+	Tolerations []any `json:"tolerations,omitempty"`
 }
 
 type AutoUpgrade struct {
