@@ -21,7 +21,7 @@ func (s *endpointSliceSyncer) translate(ctx *synccontext.SyncContext, vObj clien
 
 	// in case of selector-less service, we need to add "kubernetes.io/service-name" label manually
 	var err error
-	endpointSlice.Labels, err = s.translateServiceNameLabel(ctx, vObj, endpointSlice.Namespace, endpointSlice.Labels)
+	endpointSlice.Labels, err = s.translateServiceNameLabel(ctx, vObj, endpointSlice.Namespace, endpointSlice.Labels, "")
 	if err != nil {
 		return nil, err
 	}
@@ -34,7 +34,10 @@ func (s *endpointSliceSyncer) translate(ctx *synccontext.SyncContext, vObj clien
 // virtual object as is, because kube-proxy attaches every EndpointSlice carrying that label to the named host service.
 // The label is only set when that host service is vCluster's own copy of the virtual service, see isOwnHostService.
 // Until vCluster creates that copy the label is left off, and the host service watch in ModifyController sets it then.
-func (s *endpointSliceSyncer) translateServiceNameLabel(ctx *synccontext.SyncContext, vObj client.Object, hostNamespace string, hostLabels map[string]string) (map[string]string, error) {
+// existingHostServiceName is the label already on the host EndpointSlice, if any. It is used when the name mapping
+// store is not readable on the first sync after a restart or leader change, so the label is not dropped from a slice
+// that already points at vCluster's own host service.
+func (s *endpointSliceSyncer) translateServiceNameLabel(ctx *synccontext.SyncContext, vObj client.Object, hostNamespace string, hostLabels map[string]string, existingHostServiceName string) (map[string]string, error) {
 	virtualSvcName := vObj.GetLabels()[translate.K8sServiceNameLabel]
 	if virtualSvcName == "" {
 		delete(hostLabels, translate.K8sServiceNameLabel)
@@ -49,23 +52,31 @@ func (s *endpointSliceSyncer) translateServiceNameLabel(ctx *synccontext.SyncCon
 	}
 
 	virtualSvc := types.NamespacedName{Name: virtualSvcName, Namespace: vObj.GetNamespace()}
-	hostSvc := mappings.VirtualToHost(ctx, virtualSvc.Name, virtualSvc.Namespace, mappings.Services())
-	if hostSvc.Name == "" || hostSvc.Namespace != hostNamespace {
-		delete(hostLabels, translate.K8sServiceNameLabel)
-		return hostLabels, nil
+	hostSvcs := []types.NamespacedName{mappings.VirtualToHost(ctx, virtualSvc.Name, virtualSvc.Namespace, mappings.Services())}
+	if existingHostServiceName != "" {
+		hostSvcs = append(hostSvcs, types.NamespacedName{Name: existingHostServiceName, Namespace: hostNamespace})
 	}
-	own, err := s.isOwnHostService(ctx, hostSvc, virtualSvc)
-	if err != nil {
-		return nil, err
-	} else if !own {
-		delete(hostLabels, translate.K8sServiceNameLabel)
+
+	for _, hostSvc := range hostSvcs {
+		if hostSvc.Name == "" || hostSvc.Namespace != hostNamespace {
+			continue
+		}
+		own, err := s.isOwnHostService(ctx, hostSvc, virtualSvc)
+		if err != nil {
+			return nil, err
+		}
+		if !own {
+			continue
+		}
+
+		if hostLabels == nil {
+			hostLabels = map[string]string{}
+		}
+		hostLabels[translate.K8sServiceNameLabel] = hostSvc.Name
 		return hostLabels, nil
 	}
 
-	if hostLabels == nil {
-		hostLabels = map[string]string{}
-	}
-	hostLabels[translate.K8sServiceNameLabel] = hostSvc.Name
+	delete(hostLabels, translate.K8sServiceNameLabel)
 	return hostLabels, nil
 }
 
