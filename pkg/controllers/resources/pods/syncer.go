@@ -585,6 +585,11 @@ func (s *podSyncer) warnIfHostNodeOutsideSelector(ctx *synccontext.SyncContext, 
 		return nil
 	}
 
+	// the event only reaches the tenant: log it too, so a platform admin sees it in the syncer logs
+	ctx.Log.Infof(
+		"Warning: host pod %s/%s (virtual pod %s/%s) runs on node %s, which does not match sync.fromHost.nodes.selector.labels; delete the pod to reschedule it",
+		pObj.Namespace, pObj.Name, vObj.Namespace, vObj.Name, pObj.Spec.NodeName,
+	)
 	s.EventRecorder().Eventf(
 		vObj,
 		nil,
