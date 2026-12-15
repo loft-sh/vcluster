@@ -2,14 +2,19 @@ package pods
 
 import (
 	"context"
+	"fmt"
 	"maps"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr/funcr"
 	"github.com/loft-sh/vcluster/pkg/specialservices"
 	"github.com/loft-sh/vcluster/pkg/syncer/synccontext"
 	syncertesting "github.com/loft-sh/vcluster/pkg/syncer/testing"
 	syncertypes "github.com/loft-sh/vcluster/pkg/syncer/types"
+	"github.com/loft-sh/vcluster/pkg/util/loghelper"
 	testingutil "github.com/loft-sh/vcluster/pkg/util/testing"
 	"github.com/loft-sh/vcluster/pkg/util/translate"
 	"gotest.tools/assert"
@@ -196,12 +201,23 @@ func TestEnsureNodeWarnsAboutHostPodOutsideNodeSelector(t *testing.T) {
 			syncer.GenericTranslator = recordingTranslator{GenericTranslator: syncer.GenericTranslator, recorder: recorder}
 			assert.NilError(t, pClient.Create(context.Background(), &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1", Labels: tc.nodeLabels}}))
 
+			var logLines []string
+			syncCtx.Log = loghelper.NewFromExisting(funcr.New(func(_, args string) {
+				logLines = append(logLines, args)
+			}, funcr.Options{}), "test")
+
 			pPod := testPod("legacy-host", "node-1")
+			// a host namespace distinct from the virtual one, so the log must name each pod's own namespace
+			pPod.Namespace = "vcluster-host"
 			pPod.Spec.NodeSelector = tc.podNodeSelector
 
 			requeue, err := syncer.ensureNode(syncCtx, pPod, vPod.DeepCopy())
 			assert.NilError(t, err)
 			assert.Equal(t, requeue, tc.wantRequeue)
+
+			wantLog := fmt.Sprintf("Warning: host pod %s/%s (virtual pod %s/%s) runs on node node-1, which does not match sync.fromHost.nodes.selector.labels", pPod.Namespace, pPod.Name, vPod.Namespace, vPod.Name)
+			loggedWarning := slices.ContainsFunc(logLines, func(line string) bool { return strings.Contains(line, wantLog) })
+			assert.Equal(t, loggedWarning, tc.wantEvent != "", "syncer log lines: %v", logLines)
 
 			select {
 			case event := <-recorder.Events:
