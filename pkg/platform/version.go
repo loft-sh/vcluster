@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	MinimumVersionTag = "v5.0.0"
+	MinimumVersionTag = "v5.0.1"
 	MinimumVersion    = semver.MustParse(strings.TrimPrefix(MinimumVersionTag, "v"))
 )
 
