@@ -18,6 +18,7 @@ e2e/
 ├── suite_ha_cert_rotation_test.go        # Suite: ha-short-certs-vcluster
 ├── suite_metricsproxy_test.go            # Suite: metricsproxy-vcluster
 ├── suite_node_test.go                    # Suite: node-sync-vcluster
+├── suite_node_syncback_test.go           # Suite: node-syncback-vcluster
 ├── suite_scheduler_test.go               # Suite: scheduler-vcluster
 ├── suite_isolation_mode_test.go          # Suite: isolation-mode-vcluster
 ├── suite_rootless_test.go                # Suite: rootless-vcluster
@@ -53,7 +54,7 @@ e2e/
 ├── test_deploy/                   # Deploy tests (helm charts, init manifests)
 ├── test_integration/              # Plugin, metrics-proxy integration tests
 ├── test_modes/                    # scheduler, nodesync mode tests
-├── test_security/                 # Webhook, rootless, isolation, certs, kubeletproxy tests
+├── test_security/                 # Webhook, rootless, isolation, certs, kubeletproxy, proxyauthz tests
 ├── test_storage/                  # Snapshot and volume snapshot sync tests
 ├── labels/                        # Ginkgo label constants
 ├── constants/                     # Shared constants (timeouts, cluster name, image)
@@ -139,6 +140,7 @@ Each suite file maps to one vCluster. One file, one vCluster, one function.
 | `suite_metricsproxy_test.go` | `metricsproxy-vcluster` | no |
 | `suite_isolation_mode_test.go` | `isolation-mode-vcluster` | no |
 | `suite_node_test.go` | `node-sync-vcluster` | no |
+| `suite_node_syncback_test.go` | `node-syncback-vcluster` | yes |
 | `suite_rootless_test.go` | `rootless-vcluster` | no |
 | `suite_scheduler_test.go` | `scheduler-vcluster` | no |
 | `suite_plugin_test.go` | `plugin-vcluster` | no |
@@ -172,6 +174,7 @@ Labels are defined in `labels/labels.go`. `labels.PR` goes on suites that should
 | `migration` | `migration-vcluster` |
 | `misconfig` | `misconfig-sts-vcluster`, `misconfig-deploy-vcluster` |
 | `nodesync` | `node-sync-vcluster` |
+| `nodesyncback` | `node-syncback-vcluster` |
 | `plugin` | `plugin-vcluster` |
 | `rootless` | `rootless-vcluster` |
 | `scheduler` | `scheduler-vcluster` |
