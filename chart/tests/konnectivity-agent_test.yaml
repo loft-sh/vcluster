@@ -1,0 +1,41 @@
+suite: Konnectivity agent kind
+templates:
+  - statefulset.yaml
+
+tests:
+  - it: rejects an unknown agent kind
+    set:
+      privateNodes:
+        enabled: true
+      controlPlane:
+        advanced:
+          konnectivity:
+            agent:
+              kind: daemonset
+    asserts:
+      - failedTemplate:
+          errorPattern: "controlPlane.advanced.konnectivity.agent.kind.*value must be one of 'Deployment', 'DaemonSet'"
+
+  - it: accepts the DaemonSet kind
+    set:
+      privateNodes:
+        enabled: true
+      controlPlane:
+        advanced:
+          konnectivity:
+            agent:
+              kind: DaemonSet
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: accepts the Deployment kind
+    set:
+      privateNodes:
+        enabled: true
+      controlPlane:
+        advanced:
+          konnectivity:
+            agent:
+              kind: Deployment
+    asserts:
+      - notFailedTemplate: {}
