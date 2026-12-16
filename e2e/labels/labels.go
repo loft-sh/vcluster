@@ -46,6 +46,7 @@ var (
 	Rootless         = Label("rootless")
 	Isolation        = Label("isolation")
 	NodeSync         = Label("nodesync")
+	NodeSyncBack     = Label("nodesyncback")
 	Plugin           = Label("plugin")
 	CLI              = Label("cli")
 	ExportKubeConfig = Label("exportkubeconfig")

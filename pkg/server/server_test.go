@@ -18,6 +18,7 @@ import (
 	"github.com/loft-sh/vcluster/pkg/syncer/synccontext"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/server/dynamiccertificates"
 	certutil "k8s.io/client-go/util/cert"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -54,6 +55,7 @@ func TestServeOnListenerTLSAuthorizesInterceptedRequests(t *testing.T) {
 
 	var reviews atomic.Int32
 	var lastReview atomic.Pointer[authorizationv1.ResourceAttributes]
+	var lastUser atomic.Pointer[string]
 	virtualClient := fake.NewClientBuilder().
 		WithIndex(&corev1.Node{}, constants.IndexByHostName, func(client.Object) []string { return nil }).
 		WithInterceptorFuncs(interceptor.Funcs{
@@ -64,6 +66,8 @@ func TestServeOnListenerTLSAuthorizesInterceptedRequests(t *testing.T) {
 				}
 				reviews.Add(1)
 				lastReview.Store(sar.Spec.ResourceAttributes.DeepCopy())
+				reviewedUser := sar.Spec.User
+				lastUser.Store(&reviewedUser)
 				sar.Status.Allowed = false
 				return nil
 			},
@@ -187,6 +191,7 @@ func TestServeOnListenerTLSAuthorizesInterceptedRequests(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			lastReview.Store(nil)
+			lastUser.Store(nil)
 			reviewsBefore := reviews.Load()
 			reachedBefore := reachedCount(tt.method + " " + tt.path)
 
@@ -229,6 +234,15 @@ func TestServeOnListenerTLSAuthorizesInterceptedRequests(t *testing.T) {
 			}
 			if *got != tt.wantReview {
 				t.Fatalf("expected the subject access review to ask about %+v, got %+v", tt.wantReview, *got)
+			}
+
+			// the requests carry no credentials, so the review must be about the anonymous user and nobody else
+			gotUser := lastUser.Load()
+			if gotUser == nil {
+				t.Fatal("expected the subject access review to name a user")
+			}
+			if *gotUser != user.Anonymous {
+				t.Fatalf("expected the subject access review to ask about user %q, got %q", user.Anonymous, *gotUser)
 			}
 		})
 	}
