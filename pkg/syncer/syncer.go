@@ -515,19 +515,20 @@ func (r *SyncController) Register(ctx *synccontext.RegisterContext) error {
 	return err
 }
 
+// updateObjectCache replaces on equal resource versions too, since a rebased entry carries the written one.
 func (r *SyncController) updateObjectCache(vObjOld, vObj, pObjOld, pObj client.Object) {
 	if r.objectCache == nil {
 		return
 	}
 
-	if vObjOld != nil && vObj != nil && newerResourceVersion(vObj, vObjOld) {
+	if vObjOld != nil && vObj != nil && !newerResourceVersion(vObjOld, vObj) {
 		newVObjOld, ok := r.objectCache.Virtual().Get(client.ObjectKeyFromObject(vObj))
 		if ok && newVObjOld.GetResourceVersion() == vObjOld.GetResourceVersion() {
 			r.objectCache.Virtual().Put(vObj)
 		}
 	}
 
-	if pObjOld != nil && pObj != nil && newerResourceVersion(pObj, pObjOld) {
+	if pObjOld != nil && pObj != nil && !newerResourceVersion(pObjOld, pObj) {
 		newPObjOld, ok := r.objectCache.Host().Get(client.ObjectKeyFromObject(pObj))
 		if ok && newPObjOld.GetResourceVersion() == pObjOld.GetResourceVersion() {
 			r.objectCache.Host().Put(pObj)
