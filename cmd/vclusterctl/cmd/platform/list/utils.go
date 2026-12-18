@@ -2,6 +2,7 @@ package list
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/loft-sh/log"
 	"github.com/loft-sh/log/table"
@@ -28,11 +29,13 @@ func PrintData[T any](logger log.Logger, outputType string, headers []string, it
 		itemsMap := toMap(headers, items, getValues)
 
 		err = printJSON(logger, itemsMap)
-	case "table", "default":
+	case "table", "default", "":
 		// Convert items into a 2D slice of values
 		values := toValues(items, getValues)
 
 		table.PrintTable(logger, headers, values)
+	default:
+		err = fmt.Errorf("unsupported output format %q: must be \"table\" or \"json\"", outputType)
 	}
 	return err
 }
@@ -48,7 +51,8 @@ func toValues[T any](items []T, getValues func(T) []string) [][]string {
 // toMap converts a slice of items into a slice of maps, where each map represents an item with
 // keys from headers and values extracted using the getValues function.
 func toMap[T any](headers []string, items []T, getValues func(T) []string) []map[string]string {
-	var projectsMap []map[string]string
+	// Never nil: an empty list must encode as [] rather than null in JSON output.
+	projectsMap := make([]map[string]string, 0, len(items))
 	for _, item := range items {
 		values := getValues(item)
 		dataMap := make(map[string]string)
