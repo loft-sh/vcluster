@@ -1795,7 +1795,7 @@ type SyncPods struct {
 	EnforceTolerations []string `json:"enforceTolerations,omitempty"`
 
 	// UseSecretsForSATokens uses secrets to save the generated service account tokens by cluster instead of using a
-	// pod annotation.
+	// pod annotation. The annotation is readable by everyone who can read pods in the host namespace.
 	UseSecretsForSATokens bool `json:"useSecretsForSATokens,omitempty"`
 
 	// RuntimeClassName sets the runtime class for synced pods.

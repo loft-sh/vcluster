@@ -5906,7 +5906,7 @@
         },
         "useSecretsForSATokens": {
           "type": "boolean",
-          "description": "UseSecretsForSATokens uses secrets to save the generated service account tokens by cluster instead of using a\npod annotation."
+          "description": "UseSecretsForSATokens uses secrets to save the generated service account tokens by cluster instead of using a\npod annotation. The annotation is readable by everyone who can read pods in the host namespace."
         },
         "runtimeClassName": {
           "type": "string",
