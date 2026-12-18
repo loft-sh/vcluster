@@ -8,7 +8,6 @@ import (
 	storagev1 "github.com/loft-sh/api/v5/pkg/apis/storage/v1"
 	"github.com/loft-sh/api/v5/pkg/product"
 	"github.com/loft-sh/log"
-	"github.com/loft-sh/log/table"
 	"github.com/loft-sh/vcluster/pkg/cli/flags"
 	"github.com/loft-sh/vcluster/pkg/platform"
 	"github.com/loft-sh/vcluster/pkg/platform/clihelper"
@@ -19,6 +18,7 @@ import (
 // NamespacesCmd holds the login cmd flags
 type NamespacesCmd struct {
 	*flags.GlobalFlags
+	Output string
 
 	log log.Logger
 }
@@ -45,11 +45,16 @@ vcluster platform list namespaces
 			return cmd.RunSpaces(cobraCmd.Context())
 		},
 	}
+	AddOutputFlag(listCmd, &cmd.Output)
 	return listCmd
 }
 
 // RunSpaces executes the functionality
 func (cmd *NamespacesCmd) RunSpaces(ctx context.Context) error {
+	if err := flags.ValidateOutputFormat(cmd.Output); err != nil {
+		return err
+	}
+
 	platformClient, err := platform.InitClientFromConfig(ctx, cmd.LoadedConfig(cmd.log))
 	if err != nil {
 		return err
@@ -79,6 +84,5 @@ func (cmd *NamespacesCmd) RunSpaces(ctx context.Context) error {
 		})
 	}
 
-	table.PrintTable(cmd.log, header, values)
-	return nil
+	return PrintRows(cmd.log, cmd.Output, header, values)
 }

@@ -49,6 +49,10 @@ vcluster platform list projects
 
 // RunProjects executes the functionality
 func (cmd *ProjectsCmd) RunProjects(ctx context.Context) error {
+	if err := flags.ValidateOutputFormat(cmd.Output); err != nil {
+		return err
+	}
+
 	platformClient, err := platform.InitClientFromConfig(ctx, cmd.LoadedConfig(cmd.log))
 	if err != nil {
 		return err
