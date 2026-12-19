@@ -251,6 +251,54 @@ func TestConditionsCopyBidirectionalObservedGeneration(t *testing.T) {
 	}
 }
 
+func TestDiffRewriteHostsAppArmorAnnotation(t *testing.T) {
+	const (
+		annotation = corev1.DeprecatedAppArmorBetaContainerAnnotationKeyPrefix + HostsRewriteContainerName
+		profile    = "runtime/default"
+	)
+	namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "testns"}}
+	pClient := testingutil.NewFakeClient(scheme.Scheme)
+	vClient := testingutil.NewFakeClient(scheme.Scheme, namespace)
+	syncCtx := generictesting.NewFakeRegisterContext(testingutil.NewFakeConfig(), pClient, vClient).ToSyncContext("test")
+	imageTranslator, err := NewImageTranslator(nil)
+	assert.NilError(t, err)
+	tr := &translator{vClient: vClient, imageTranslator: imageTranslator}
+
+	for _, tc := range []struct {
+		name        string
+		injected    bool
+		hostProfile string
+		wantVirtual string
+	}{
+		{name: "injected container", injected: true, hostProfile: profile},
+		{name: "injected container without an annotation", injected: true},
+		{name: "user container with the same name", hostProfile: profile, wantVirtual: profile},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vPod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "testpod", Namespace: namespace.Name}}
+			if !tc.injected {
+				vPod.Spec.InitContainers = []corev1.Container{{Name: HostsRewriteContainerName}}
+			}
+			pOld := vPod.DeepCopy()
+			if tc.injected {
+				tr.rewritePodHostnameFQDN(pOld, "host-pod", "testpod", "testpod.headless.testns.svc.cluster.local")
+			}
+			pPod := pOld.DeepCopy()
+			if tc.hostProfile != "" {
+				if pPod.Annotations == nil {
+					pPod.Annotations = map[string]string{}
+				}
+				pPod.Annotations[annotation] = tc.hostProfile
+			}
+
+			event := synccontext.NewSyncEventWithOld(pOld, pPod, vPod.DeepCopy(), vPod)
+			assert.NilError(t, tr.Diff(syncCtx, event))
+			assert.Equal(t, event.Virtual.Annotations[annotation], tc.wantVirtual)
+			assert.Equal(t, event.Host.Annotations[annotation], tc.hostProfile)
+		})
+	}
+}
+
 func TestDiffPodStatusObservedGeneration(t *testing.T) {
 	pClient := testingutil.NewFakeClient(scheme.Scheme)
 	vClient := testingutil.NewFakeClient(scheme.Scheme)

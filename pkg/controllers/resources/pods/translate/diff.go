@@ -106,6 +106,9 @@ func (t *translator) Diff(ctx *synccontext.SyncContext, event *synccontext.SyncE
 func GetExcludedAnnotations(pPod *corev1.Pod) []string {
 	annotations := []string{ClusterAutoScalerAnnotation, OwnerReferences, OwnerSetKind, NamespaceAnnotation, NameAnnotation, UIDAnnotation, ServiceAccountNameAnnotation, HostsRewrittenAnnotation, VClusterLabelsAnnotation}
 	if pPod != nil {
+		if pPod.Annotations[HostsRewrittenAnnotation] == "true" {
+			annotations = append(annotations, corev1.DeprecatedAppArmorBetaContainerAnnotationKeyPrefix+HostsRewriteContainerName)
+		}
 		for _, v := range pPod.Spec.Volumes {
 			if v.Projected != nil {
 				for _, source := range v.Projected.Sources {
