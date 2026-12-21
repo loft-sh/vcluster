@@ -184,6 +184,7 @@ controlPlane:
         enabled: false
         migrateFromDeployedEtcd: false
         defragTimeout: 5m
+        defragSchedule: ""
         extraArgs: []
       external:
         enabled: false
