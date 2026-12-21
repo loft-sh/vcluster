@@ -1,0 +1,36 @@
+suite: Control plane PodDisruptionBudget
+templates:
+  - pod-disruption-budget.yaml
+set:
+  controlPlane.advanced.podDisruptionBudget.enabled: true
+
+tests:
+  - it: should preserve a minimum of zero available pods
+    set:
+      controlPlane.advanced.podDisruptionBudget.minAvailable: 0
+    asserts:
+      - equal:
+          path: spec.minAvailable
+          value: 0
+      - notExists:
+          path: spec.maxUnavailable
+
+  - it: should preserve a maximum of zero unavailable pods
+    set:
+      controlPlane.advanced.podDisruptionBudget.maxUnavailable: 0
+    asserts:
+      - equal:
+          path: spec.maxUnavailable
+          value: 0
+      - notExists:
+          path: spec.minAvailable
+
+  - it: should render a percentage when the minimum is unset
+    set:
+      controlPlane.advanced.podDisruptionBudget.maxUnavailable: 25%
+    asserts:
+      - equal:
+          path: spec.maxUnavailable
+          value: 25%
+      - notExists:
+          path: spec.minAvailable
