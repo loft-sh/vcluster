@@ -2063,7 +2063,12 @@
         },
         "defragTimeout": {
           "type": "string",
-          "description": "DefragTimeout defines how long the etcd defragmentation on startup may take, e.g. \"5m\".\nvCluster fails to start if exceeded. Set to \"0s\" to skip defragmentation entirely.",
+          "description": "DefragTimeout defines how long the etcd defragmentation on startup may take, e.g. \"5m\".\nvCluster fails to start if exceeded. Set to \"0s\" to skip the defragmentation on startup.\nIt also bounds each member's defragmentation in a scheduled run, where \"0s\" means the default of 5m.",
+          "pro": true
+        },
+        "defragSchedule": {
+          "type": "string",
+          "description": "DefragSchedule defragments the etcd members on a cron schedule while vCluster runs, e.g. \"0 3 * * 0\".\nThe etcd leader defragments one member at a time and only when all members are healthy and caught up.\nMembers with little reclaimable space are skipped. Prefix the schedule with a time zone to set one,\ne.g. \"CRON_TZ=Europe/Berlin 0 3 * * 0\", otherwise the control plane's local time is used.\nEmpty disables scheduled defragmentation.",
           "pro": true
         },
         "extraArgs": {
