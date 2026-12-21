@@ -2459,8 +2459,16 @@ type EtcdEmbedded struct {
 	SnapshotCount int `json:"snapshotCount,omitempty"`
 
 	// DefragTimeout defines how long the etcd defragmentation on startup may take, e.g. "5m".
-	// vCluster fails to start if exceeded. Set to "0s" to skip defragmentation entirely.
+	// vCluster fails to start if exceeded. Set to "0s" to skip the defragmentation on startup.
+	// It also bounds each member's defragmentation in a scheduled run, where "0s" means the default of 5m.
 	DefragTimeout Duration `json:"defragTimeout,omitempty" product:"pro"`
+
+	// DefragSchedule defragments the etcd members on a cron schedule while vCluster runs, e.g. "0 3 * * 0".
+	// The etcd leader defragments one member at a time and only when all members are healthy and caught up.
+	// Members with little reclaimable space are skipped. Prefix the schedule with a time zone to set one,
+	// e.g. "CRON_TZ=Europe/Berlin 0 3 * * 0", otherwise the control plane's local time is used.
+	// Empty disables scheduled defragmentation.
+	DefragSchedule string `json:"defragSchedule,omitempty" product:"pro"`
 
 	// ExtraArgs sets additional arguments to pass to the embedded etcd.
 	ExtraArgs []string `json:"extraArgs,omitempty"`
