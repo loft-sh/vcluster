@@ -19,15 +19,12 @@ import (
 	"github.com/loft-sh/vcluster/pkg/util/random"
 	"github.com/loft-sh/vcluster/pkg/util/toleration"
 	"github.com/loft-sh/vcluster/pkg/util/translate"
-	"github.com/pkg/errors"
 	appsv1 "k8s.io/api/apps/v1"
-	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	utilversion "k8s.io/apimachinery/pkg/util/version"
 	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/component-helpers/storage/ephemeral"
 	"k8s.io/utils/ptr"
@@ -121,11 +118,18 @@ func NewTranslator(ctx *synccontext.RegisterContext, eventRecorder events.EventR
 		}
 	}
 
+	// The token client requests the service account tokens of synced pods.
+	tokenClient, err := kubernetes.NewForConfig(ctx.VirtualManager.GetConfig())
+	if err != nil {
+		return nil, fmt.Errorf("create token client: %w", err)
+	}
+
 	t := &translator{
-		vClientConfig: ctx.VirtualManager.GetConfig(),
-		vClient:       ctx.VirtualManager.GetClient(),
+		vClient:     ctx.VirtualManager.GetClient(),
+		tokenClient: tokenClient,
 
 		pClient:         ctx.HostManager.GetClient(),
+		pReader:         ctx.HostManager.GetAPIReader(),
 		imageTranslator: imageTranslator,
 		eventRecorder:   eventRecorder,
 		log:             loghelper.New("pods-syncer-translator"),
@@ -168,9 +172,11 @@ func NewTranslator(ctx *synccontext.RegisterContext, eventRecorder events.EventR
 }
 
 type translator struct {
-	vClientConfig   *rest.Config
-	vClient         client.Client
-	pClient         client.Client
+	vClient     client.Client
+	tokenClient kubernetes.Interface
+	pClient     client.Client
+	// pReader reads host objects from the API server, not from the cache.
+	pReader         client.Reader
 	imageTranslator ImageTranslator
 	eventRecorder   events.EventRecorder
 	log             loghelper.Logger
@@ -542,11 +548,18 @@ func (t *translator) translateVolumes(ctx *synccontext.SyncContext, pPod *corev1
 		}
 	}
 
+	// The host pod keeps the UID of its token secret. A value that the
+	// virtual pod has for this annotation is not valid.
+	delete(pPod.Annotations, satoken.SecretUIDAnnotation)
+
 	// create the service account token holder secret if necessary
 	if len(tokenSecrets) > 0 {
-		err := satoken.SATokenSecret(ctx, t.pClient, vPod, tokenSecrets)
+		secret, err := satoken.SATokenSecret(ctx, t.pClient, t.pReader, vPod, client.ObjectKeyFromObject(pPod), tokenSecrets)
 		if err != nil {
 			return fmt.Errorf("create sa token secret: %w", err)
+		}
+		if secret.UID != "" {
+			pPod.Annotations[satoken.SecretUIDAnnotation] = string(secret.UID)
 		}
 	}
 
@@ -575,41 +588,9 @@ func (t *translator) translateProjectedVolume(
 			}
 		}
 		if projectedVolume.Sources[i].ServiceAccountToken != nil {
-			serviceAccountName := "default"
-			if vPod.Spec.ServiceAccountName != "" {
-				serviceAccountName = vPod.Spec.ServiceAccountName
-			} else if vPod.Spec.DeprecatedServiceAccount != "" {
-				serviceAccountName = vPod.Spec.DeprecatedServiceAccount
-			}
-
-			// create new client
-			vClient, err := kubernetes.NewForConfig(t.vClientConfig)
+			token, err := satoken.RequestPodToken(ctx, t.tokenClient, vPod, projectedVolume.Sources[i].ServiceAccountToken, t.clusterDomain)
 			if err != nil {
-				return errors.Wrap(err, "create client")
-			}
-
-			audiences := []string{"https://kubernetes.default.svc." + t.clusterDomain, "https://kubernetes.default.svc", "https://kubernetes.default"}
-			if projectedVolume.Sources[i].ServiceAccountToken.Audience != "" {
-				audiences = []string{projectedVolume.Sources[i].ServiceAccountToken.Audience}
-			}
-
-			expirationSeconds := int64(10 * 365 * 24 * 60 * 60)
-			token, err := vClient.CoreV1().ServiceAccounts(vPod.Namespace).CreateToken(ctx, serviceAccountName, &authenticationv1.TokenRequest{
-				Spec: authenticationv1.TokenRequestSpec{
-					Audiences: audiences,
-					BoundObjectRef: &authenticationv1.BoundObjectReference{
-						APIVersion: corev1.SchemeGroupVersion.String(),
-						Kind:       "Pod",
-						Name:       vPod.Name,
-						UID:        vPod.UID,
-					},
-					ExpirationSeconds: &expirationSeconds,
-				},
-			}, metav1.CreateOptions{})
-			if err != nil {
-				return errors.Wrap(err, "create token")
-			} else if token.Status.Token == "" {
-				return errors.New("received empty token")
+				return err
 			}
 
 			// rewrite projected volume
@@ -617,7 +598,7 @@ func (t *translator) translateProjectedVolume(
 
 			if t.serviceAccountSecretsEnabled {
 				// populate service account map
-				tokenSecrets[volumeName] = token.Status.Token
+				tokenSecrets[volumeName] = token
 
 				// rewrite projected volume to use sources as secret
 				projectedVolume.Sources[i].Secret = &corev1.SecretProjection{
@@ -643,7 +624,7 @@ func (t *translator) translateProjectedVolume(
 				for {
 					annotation = ServiceAccountTokenAnnotation + random.String(8)
 					if pPod.Annotations[annotation] == "" {
-						pPod.Annotations[annotation] = token.Status.Token
+						pPod.Annotations[annotation] = token
 						break
 					}
 				}

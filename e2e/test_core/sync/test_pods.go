@@ -2,24 +2,39 @@ package test_core
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/loft-sh/e2e-framework/pkg/setup/cluster"
+	loftlog "github.com/loft-sh/log"
+	connectcmd "github.com/loft-sh/vcluster/cmd/vclusterctl/cmd"
 	"github.com/loft-sh/vcluster/e2e/constants"
 	"github.com/loft-sh/vcluster/e2e/labels"
+	"github.com/loft-sh/vcluster/pkg/cli"
+	cliconfig "github.com/loft-sh/vcluster/pkg/cli/config"
+	"github.com/loft-sh/vcluster/pkg/cli/flags"
 	podtranslate "github.com/loft-sh/vcluster/pkg/controllers/resources/pods/token"
 	"github.com/loft-sh/vcluster/pkg/util/podhelper"
 	"github.com/loft-sh/vcluster/pkg/util/random"
 	"github.com/loft-sh/vcluster/pkg/util/translate"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/spf13/cobra"
+	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/util/retry"
 )
 
@@ -826,6 +841,20 @@ func PodSyncSpec() {
 					Expect(err).To(Succeed())
 				})
 
+				By("Verifying the token of the injected kube-api-access volume lives one day", func() {
+					vPod, err := vClusterClient.CoreV1().Pods(ns).Get(ctx, podName, metav1.GetOptions{})
+					Expect(err).To(Succeed())
+					volumeName, requested := projectedTokenLifetime(vPod)
+					Expect(volumeName).NotTo(BeEmpty(), "pod %s/%s has no service account token projection", ns, podName)
+					Expect(requested).To(Equal(3607*time.Second), "volume %s is not the kube-api-access volume that the API server injects", volumeName)
+
+					secretName := translate.SingleNamespaceHostName(fmt.Sprintf("%s-sa-token", podName), ns, vClusterName)
+					secret, err := hostClient.CoreV1().Secrets(hostNS).Get(ctx, secretName, metav1.GetOptions{})
+					Expect(err).To(Succeed())
+					Expect(tokenLifetime(string(secret.Data[volumeName]))).To(Equal(24*time.Hour),
+						"the token in secret %s/%s must live one day", hostNS, secretName)
+				})
+
 				By("Verifying projected volume uses a secret instead of direct SA token", func() {
 					pPod, err := hostClient.CoreV1().Pods(hostNS).Get(ctx, pPodName, metav1.GetOptions{})
 					Expect(err).To(Succeed())
@@ -1153,3 +1182,462 @@ func hostObjectLabels(ctx context.Context, hostClient kubernetes.Interface, kind
 // vClusterHostNamespace returns the Control Plane Cluster namespace that
 // vcluster uses for a Tenant Cluster with the given name.
 func vClusterHostNamespace(vClusterName string) string { return "vcluster-" + vClusterName }
+
+// refreshTokenSeconds is the token lifetime of the refresh specs. It is the
+// smallest lifetime that the API server accepts. The syncer replaces such a
+// token four minutes before it expires.
+const refreshTokenSeconds = 600
+
+const (
+	// tokenReaderVolume is the projected volume of the token reader pod.
+	tokenReaderVolume = "refresh-token"
+
+	// tokenReaderMountPath is the directory of tokenReaderVolume in the
+	// container of the token reader pod.
+	tokenReaderMountPath = "/var/run/refresh"
+)
+
+// PodTokenRefreshSpec registers the specs. useSecrets must be the value of
+// sync.toHost.pods.useSecretsForSATokens in the vCluster config. The last
+// spec scales the control plane down and up again. After it, the suite
+// connection to the vCluster does not work. Thus register PodTokenRefreshSpec
+// after all other specs of its vCluster.
+func PodTokenRefreshSpec(useSecrets bool) {
+	holder := "host pod annotations"
+	if useSecrets {
+		holder = "secrets"
+	}
+
+	Describe("Service account token refresh in "+holder,
+		labels.Core, labels.Pods, labels.Sync,
+		func() {
+			var (
+				hostClient     kubernetes.Interface
+				vClusterClient kubernetes.Interface
+				vClusterName   string
+			)
+
+			BeforeEach(func(ctx context.Context) {
+				hostClient = cluster.KubeClientFrom(ctx, constants.GetHostClusterName())
+				Expect(hostClient).NotTo(BeNil())
+				vClusterClient = cluster.CurrentKubeClientFrom(ctx)
+				Expect(vClusterClient).NotTo(BeNil())
+				vClusterName = cluster.CurrentClusterNameFrom(ctx)
+			})
+
+			// createTokenReader creates the namespace ns and a pod that prints
+			// the hash of its token file every five seconds. It waits until the
+			// pod runs.
+			createTokenReader := func(ctx context.Context, ns, podName string) {
+				GinkgoHelper()
+				_, err := vClusterClient.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
+					ObjectMeta: metav1.ObjectMeta{Name: ns},
+				}, metav1.CreateOptions{})
+				Expect(err).To(Succeed())
+				DeferCleanup(func(ctx context.Context) {
+					// A spec can connect to the vCluster again, thus use the
+					// client that vClusterClient has at cleanup time.
+					err := vClusterClient.CoreV1().Namespaces().Delete(ctx, ns, metav1.DeleteOptions{})
+					if !kerrors.IsNotFound(err) {
+						Expect(err).To(Succeed())
+					}
+				})
+
+				By("Creating a pod that prints the hash of its token file", func() {
+					_, err := vClusterClient.CoreV1().Pods(ns).Create(ctx, &corev1.Pod{
+						ObjectMeta: metav1.ObjectMeta{Name: podName, Namespace: ns},
+						Spec: corev1.PodSpec{
+							AutomountServiceAccountToken: boolPtr(false),
+							Containers: []corev1.Container{{
+								Name:         "token-reader",
+								Image:        "busybox:1.28",
+								Command:      []string{"sh", "-c", "while true; do sha256sum " + tokenReaderMountPath + "/token; sleep 5; done"},
+								VolumeMounts: []corev1.VolumeMount{{Name: tokenReaderVolume, MountPath: tokenReaderMountPath, ReadOnly: true}},
+							}},
+							Volumes: []corev1.Volume{{
+								Name: tokenReaderVolume,
+								VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
+									Sources: []corev1.VolumeProjection{{
+										ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token", ExpirationSeconds: int64Ptr(refreshTokenSeconds)},
+									}},
+								}},
+							}},
+						},
+					}, metav1.CreateOptions{})
+					Expect(err).To(Succeed())
+				})
+
+				Eventually(func(g Gomega) {
+					pod, err := vClusterClient.CoreV1().Pods(ns).Get(ctx, podName, metav1.GetOptions{})
+					g.Expect(err).To(Succeed())
+					g.Expect(pod.Status.Phase).To(Equal(corev1.PodRunning), "pod %s/%s phase is %s", ns, podName, pod.Status.Phase)
+				}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
+			}
+
+			// hostToken returns the token that the host cluster keeps for the
+			// volume of the token reader pod, and the token hash that the
+			// container printed last.
+			hostToken := func(ctx context.Context, g Gomega, ns, podName string) (string, string) {
+				hostNS := vClusterHostNamespace(vClusterName)
+				pPodName := translate.SingleNamespaceHostName(podName, ns, vClusterName)
+				var token string
+				if useSecrets {
+					secretName := translate.SingleNamespaceHostName(fmt.Sprintf("%s-sa-token", podName), ns, vClusterName)
+					secret, err := hostClient.CoreV1().Secrets(hostNS).Get(ctx, secretName, metav1.GetOptions{})
+					g.Expect(err).To(Succeed())
+					token = string(secret.Data[tokenReaderVolume])
+					g.Expect(token).NotTo(BeEmpty(), "secret %s/%s has no token for volume %s", hostNS, secretName, tokenReaderVolume)
+				} else {
+					pPod, err := hostClient.CoreV1().Pods(hostNS).Get(ctx, pPodName, metav1.GetOptions{})
+					g.Expect(err).To(Succeed())
+					annotation := tokenAnnotationOfVolume(pPod, tokenReaderVolume)
+					g.Expect(annotation).NotTo(BeEmpty(), "host pod %s/%s does not read volume %s from a token annotation", hostNS, pPodName, tokenReaderVolume)
+					token = pPod.Annotations[annotation]
+				}
+
+				logs, err := hostClient.CoreV1().Pods(hostNS).GetLogs(pPodName, &corev1.PodLogOptions{Container: "token-reader", TailLines: int64Ptr(1)}).DoRaw(ctx)
+				g.Expect(err).To(Succeed())
+				fields := strings.Fields(string(logs))
+				g.Expect(fields).NotTo(BeEmpty(), "container printed no token hash yet")
+				return token, fields[0]
+			}
+
+			// expectAuthenticated checks that the vCluster accepts token as a
+			// token of the default service account in ns.
+			expectAuthenticated := func(ctx context.Context, token, ns string) {
+				GinkgoHelper()
+				review, err := vClusterClient.AuthenticationV1().TokenReviews().Create(ctx, &authenticationv1.TokenReview{
+					Spec: authenticationv1.TokenReviewSpec{Token: token},
+				}, metav1.CreateOptions{})
+				Expect(err).To(Succeed())
+				Expect(review.Status.Authenticated).To(BeTrue(), "token review error: %s", review.Status.Error)
+				Expect(review.Status.User.Username).To(Equal("system:serviceaccount:" + ns + ":default"))
+			}
+
+			It("should replace the token of a running pod before it expires", func(ctx context.Context) {
+				suffix := random.String(6)
+				ns := "pod-token-refresh-" + suffix
+				podName := "token-reader-" + suffix
+				createTokenReader(ctx, ns, podName)
+
+				var (
+					firstToken  string
+					firstExpiry time.Time
+				)
+				By("Checking that the token has the lifetime of the projection", func() {
+					Eventually(func(g Gomega) {
+						token, fileHash := hostToken(ctx, g, ns, podName)
+						issued, expiry, err := tokenTimes(token)
+						g.Expect(err).To(Succeed())
+						g.Expect(expiry.Sub(issued)).To(Equal(refreshTokenSeconds * time.Second))
+						g.Expect(fileHash).To(Equal(tokenHash(token)), "the token file must contain the token of the "+holder)
+						firstToken, firstExpiry = token, expiry
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeout).Should(Succeed())
+				})
+
+				var newToken string
+				By("Waiting for the new token to reach the container before the first token expires", func() {
+					Eventually(func(g Gomega) {
+						token, fileHash := hostToken(ctx, g, ns, podName)
+						// Compare hashes, thus a failure does not write tokens to the log.
+						g.Expect(tokenHash(token)).NotTo(Equal(tokenHash(firstToken)), "the syncer did not replace the token yet")
+						g.Expect(fileHash).To(Equal(tokenHash(token)), "the token file does not contain the new token yet")
+						newToken = token
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(time.Until(firstExpiry)).Should(Succeed())
+					Expect(time.Now()).To(BeTemporally("<", firstExpiry), "the container got the new token after the first token expired")
+				})
+
+				By("Checking that the new token authenticates against the vCluster", func() {
+					Expect(tokenLifetime(newToken)).To(Equal(refreshTokenSeconds * time.Second))
+					expectAuthenticated(ctx, newToken, ns)
+				})
+			})
+
+			It("should replace the expired token of a pod that kept running while the control plane was scaled to zero", func(ctx context.Context) {
+				suffix := random.String(6)
+				ns := "pod-token-pause-" + suffix
+				podName := "token-reader-" + suffix
+				createTokenReader(ctx, ns, podName)
+
+				hostNS := vClusterHostNamespace(vClusterName)
+				pPodName := translate.SingleNamespaceHostName(podName, ns, vClusterName)
+				hostKubeconfig := cluster.From(ctx, constants.GetHostClusterName()).GetKubeconfig()
+
+				// startControlPlane scales the control plane to one replica and
+				// connects to the vCluster again. The suite connection stops
+				// with the control plane pod.
+				scaledDown := false
+				startControlPlane := func(ctx context.Context) {
+					GinkgoHelper()
+					Expect(scaleControlPlane(ctx, hostClient, hostNS, vClusterName, 1)).To(Succeed())
+					waitForReadyControlPlane(ctx, hostClient, hostNS, vClusterName)
+					vClusterClient = kubernetes.NewForConfigOrDie(reconnectVCluster(ctx, vClusterName, hostNS, hostKubeconfig))
+					scaledDown = false
+				}
+
+				var hostPodUID, virtualPodUID types.UID
+				By("Recording the UIDs of the virtual pod and of the host pod", func() {
+					vPod, err := vClusterClient.CoreV1().Pods(ns).Get(ctx, podName, metav1.GetOptions{})
+					Expect(err).To(Succeed())
+					pPod, err := hostClient.CoreV1().Pods(hostNS).Get(ctx, pPodName, metav1.GetOptions{})
+					Expect(err).To(Succeed())
+					virtualPodUID, hostPodUID = vPod.UID, pPod.UID
+				})
+
+				By("Scaling the control plane to zero", func() {
+					Expect(scaleControlPlane(ctx, hostClient, hostNS, vClusterName, 0)).To(Succeed())
+					scaledDown = true
+					DeferCleanup(func(ctx context.Context) {
+						// A failed step can leave the control plane at zero. The
+						// cleanup of the namespace needs a running vCluster.
+						if scaledDown {
+							startControlPlane(ctx)
+						}
+					})
+					Eventually(func(g Gomega) {
+						pods, err := controlPlanePods(ctx, hostClient, hostNS, vClusterName)
+						g.Expect(err).To(Succeed())
+						g.Expect(pods).To(BeEmpty(), "control plane pods of %s still exist in %s", vClusterName, hostNS)
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutVeryLong).Should(Succeed())
+				})
+
+				var (
+					oldToken  string
+					oldExpiry time.Time
+				)
+				By("Reading the token of the pod while the control plane is down", func() {
+					Eventually(func(g Gomega) {
+						token, fileHash := hostToken(ctx, g, ns, podName)
+						g.Expect(fileHash).To(Equal(tokenHash(token)), "the token file must contain the token of the "+holder)
+						_, expiry, err := tokenTimes(token)
+						g.Expect(err).To(Succeed())
+						oldToken, oldExpiry = token, expiry
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
+				})
+
+				By("Waiting until the token of the pod expires", func() {
+					Eventually(time.Now).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(time.Until(oldExpiry) + constants.PollingTimeout).
+						Should(BeTemporally(">", oldExpiry))
+				})
+
+				By("Checking that the pod still runs with the expired token", func() {
+					pPod, err := hostClient.CoreV1().Pods(hostNS).Get(ctx, pPodName, metav1.GetOptions{})
+					Expect(err).To(Succeed())
+					Expect(pPod.UID).To(Equal(hostPodUID), "the host pod %s/%s was created again while the control plane was down", hostNS, pPodName)
+					Expect(pPod.Status.Phase).To(Equal(corev1.PodRunning), "host pod %s/%s phase is %s", hostNS, pPodName, pPod.Status.Phase)
+					token, fileHash := hostToken(ctx, Default, ns, podName)
+					Expect(tokenHash(token)).To(Equal(tokenHash(oldToken)), "the token changed while the control plane was down")
+					Expect(fileHash).To(Equal(tokenHash(oldToken)), "the token file does not contain the expired token")
+				})
+
+				By("Scaling the control plane up again", func() {
+					startControlPlane(ctx)
+				})
+
+				var newToken string
+				By("Waiting for the new token to reach the container", func() {
+					Eventually(func(g Gomega) {
+						token, fileHash := hostToken(ctx, g, ns, podName)
+						// Compare hashes, thus a failure does not write tokens to the log.
+						g.Expect(tokenHash(token)).NotTo(Equal(tokenHash(oldToken)), "the syncer did not replace the expired token yet")
+						g.Expect(fileHash).To(Equal(tokenHash(token)), "the token file does not contain the new token yet")
+						newToken = token
+					}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutVeryLong).Should(Succeed())
+				})
+
+				By("Checking that the virtual pod and the host pod are the same pods", func() {
+					vPod, err := vClusterClient.CoreV1().Pods(ns).Get(ctx, podName, metav1.GetOptions{})
+					Expect(err).To(Succeed())
+					Expect(vPod.UID).To(Equal(virtualPodUID), "the virtual pod %s/%s was created again", ns, podName)
+					pPod, err := hostClient.CoreV1().Pods(hostNS).Get(ctx, pPodName, metav1.GetOptions{})
+					Expect(err).To(Succeed())
+					Expect(pPod.UID).To(Equal(hostPodUID), "the host pod %s/%s was created again", hostNS, pPodName)
+				})
+
+				By("Checking that the new token authenticates against the vCluster", func() {
+					expectAuthenticated(ctx, newToken, ns)
+				})
+			})
+		},
+	)
+}
+
+// projectedTokenLifetime returns the name of the volume with the service
+// account token projection of pod, and the lifetime that the projection
+// requests.
+func projectedTokenLifetime(pod *corev1.Pod) (string, time.Duration) {
+	for _, volume := range pod.Spec.Volumes {
+		if volume.Projected == nil {
+			continue
+		}
+		for _, source := range volume.Projected.Sources {
+			if source.ServiceAccountToken != nil && source.ServiceAccountToken.ExpirationSeconds != nil {
+				return volume.Name, time.Duration(*source.ServiceAccountToken.ExpirationSeconds) * time.Second
+			}
+		}
+	}
+	return "", 0
+}
+
+// tokenAnnotationOfVolume returns the host pod annotation from which the
+// projected volume volumeName of pPod reads its token.
+func tokenAnnotationOfVolume(pPod *corev1.Pod, volumeName string) string {
+	for _, volume := range pPod.Spec.Volumes {
+		if volume.Name != volumeName || volume.Projected == nil {
+			continue
+		}
+		for _, source := range volume.Projected.Sources {
+			if source.DownwardAPI == nil {
+				continue
+			}
+			for _, item := range source.DownwardAPI.Items {
+				if item.FieldRef != nil && strings.HasPrefix(item.FieldRef.FieldPath, "metadata.annotations['") {
+					return strings.TrimSuffix(strings.TrimPrefix(item.FieldRef.FieldPath, "metadata.annotations['"), "']")
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// tokenLifetime returns the time between the iat and the exp claims of a JWT.
+func tokenLifetime(token string) (time.Duration, error) {
+	issued, expiry, err := tokenTimes(token)
+	if err != nil {
+		return 0, err
+	}
+	return expiry.Sub(issued), nil
+}
+
+// tokenTimes returns the iat and the exp claims of a JWT.
+func tokenTimes(token string) (time.Time, time.Time, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return time.Time{}, time.Time{}, fmt.Errorf("token has %d parts, want 3", len(parts))
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return time.Time{}, time.Time{}, fmt.Errorf("decode token payload: %w", err)
+	}
+	claims := struct {
+		IssuedAt int64 `json:"iat"`
+		Expiry   int64 `json:"exp"`
+	}{}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return time.Time{}, time.Time{}, fmt.Errorf("parse token payload: %w", err)
+	}
+	return time.Unix(claims.IssuedAt, 0), time.Unix(claims.Expiry, 0), nil
+}
+
+// tokenHash returns the hash that sha256sum prints for a file with token.
+func tokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// scaleControlPlane sets the replicas of the control plane StatefulSet of the
+// vCluster name through the scale subresource, as `kubectl scale` does.
+func scaleControlPlane(ctx context.Context, hostClient kubernetes.Interface, namespace, name string, replicas int32) error {
+	scale, err := hostClient.AppsV1().StatefulSets(namespace).GetScale(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	scale.Spec.Replicas = replicas
+	_, err = hostClient.AppsV1().StatefulSets(namespace).UpdateScale(ctx, name, scale, metav1.UpdateOptions{})
+	return err
+}
+
+// controlPlanePods returns the control plane pods of the vCluster name.
+func controlPlanePods(ctx context.Context, hostClient kubernetes.Interface, namespace, name string) ([]corev1.Pod, error) {
+	pods, err := hostClient.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: "app=vcluster,release=" + name,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return pods.Items, nil
+}
+
+// waitForReadyControlPlane waits until the vCluster name has one control
+// plane pod and all its containers are ready.
+func waitForReadyControlPlane(ctx context.Context, hostClient kubernetes.Interface, namespace, name string) {
+	GinkgoHelper()
+	Eventually(func(g Gomega) {
+		pods, err := controlPlanePods(ctx, hostClient, namespace, name)
+		g.Expect(err).To(Succeed())
+		g.Expect(pods).To(HaveLen(1), "want one control plane pod of %s in %s", name, namespace)
+		g.Expect(pods[0].Status.ContainerStatuses).NotTo(BeEmpty(), "control plane pod %s has no container statuses yet", pods[0].Name)
+		for _, container := range pods[0].Status.ContainerStatuses {
+			g.Expect(container.Ready).To(BeTrue(), "container %s of control plane pod %s is not ready", container.Name, pods[0].Name)
+		}
+	}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutVeryLong).Should(Succeed())
+}
+
+// reconnectVCluster connects to the vCluster again and returns the config of
+// the new connection. The connection of the suite uses a background proxy
+// that stops when the control plane pod stops.
+func reconnectVCluster(ctx context.Context, vClusterName, vClusterNamespace, hostKubeconfig string) *rest.Config {
+	GinkgoHelper()
+
+	tmpFile, err := os.CreateTemp("", "vcluster-satoken-kubeconfig-*")
+	Expect(err).To(Succeed(), "creating temp kubeconfig file")
+	Expect(tmpFile.Close()).To(Succeed())
+	DeferCleanup(func(_ context.Context) {
+		Expect(os.RemoveAll(tmpFile.Name())).To(Succeed(), "removing temp kubeconfig %s", tmpFile.Name())
+	})
+
+	connectCmd := connectcmd.ConnectCmd{
+		CobraCmd: &cobra.Command{},
+		Log:      loftlog.Discard,
+		GlobalFlags: &flags.GlobalFlags{
+			Namespace: vClusterNamespace,
+		},
+		ConnectOptions: cli.ConnectOptions{
+			// The suite creates the vCluster with the helm driver. A platform
+			// login in the local CLI config must not change the connect.
+			Driver:               string(cliconfig.HelmDriver),
+			KubeConfig:           tmpFile.Name(),
+			BackgroundProxy:      true,
+			BackgroundProxyImage: constants.GetVClusterImage(),
+		},
+	}
+	// The connect command finds the host cluster through KUBECONFIG. Thus set
+	// it to the kubeconfig of the host cluster for the call.
+	withKubeconfig(hostKubeconfig, func() {
+		Expect(connectCmd.Run(ctx, []string{vClusterName})).To(Succeed(), "vcluster connect after the control plane scale up")
+	})
+
+	var vClusterConfig *rest.Config
+	Eventually(func(g Gomega) {
+		data, err := os.ReadFile(tmpFile.Name())
+		g.Expect(err).To(Succeed(), "reading the kubeconfig written by vcluster connect")
+		g.Expect(data).NotTo(BeEmpty(), "vcluster connect has not written the kubeconfig yet")
+
+		cfg, err := clientcmd.RESTConfigFromKubeConfig(data)
+		g.Expect(err).To(Succeed(), "parsing the kubeconfig written by vcluster connect")
+		client, err := kubernetes.NewForConfig(cfg)
+		g.Expect(err).To(Succeed(), "building a client from the new kubeconfig")
+
+		_, err = client.CoreV1().ServiceAccounts("default").Get(ctx, "default", metav1.GetOptions{})
+		g.Expect(err).To(Succeed(), "vCluster not reachable through the new connection yet")
+		vClusterConfig = cfg
+	}).WithContext(ctx).WithPolling(constants.PollingInterval).WithTimeout(constants.PollingTimeoutLong).Should(Succeed())
+
+	return vClusterConfig
+}
+
+// withKubeconfig runs fn with the KUBECONFIG environment variable set to
+// kubeconfig.
+func withKubeconfig(kubeconfig string, fn func()) {
+	GinkgoHelper()
+	previous, had := os.LookupEnv("KUBECONFIG")
+	Expect(os.Setenv("KUBECONFIG", kubeconfig)).To(Succeed())
+	defer func() {
+		if had {
+			Expect(os.Setenv("KUBECONFIG", previous)).To(Succeed())
+		} else {
+			Expect(os.Unsetenv("KUBECONFIG")).To(Succeed())
+		}
+	}()
+	fn()
+}

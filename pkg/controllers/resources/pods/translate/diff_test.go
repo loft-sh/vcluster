@@ -3,6 +3,7 @@ package translate
 import (
 	"testing"
 
+	satoken "github.com/loft-sh/vcluster/pkg/controllers/resources/pods/token"
 	"github.com/loft-sh/vcluster/pkg/scheme"
 	"github.com/loft-sh/vcluster/pkg/syncer/synccontext"
 	generictesting "github.com/loft-sh/vcluster/pkg/syncer/testing"
@@ -534,4 +535,124 @@ func TestDesiredVirtualStatusDoesNotMutateInputs(t *testing.T) {
 	assert.Equal(t, int64(5), hostStatus.Conditions[0].ObservedGeneration)
 	assert.Equal(t, corev1.ConditionStatus(""), hostStatus.Conditions[0].Status)
 	assert.Equal(t, int64(2), virtualStatus.ObservedGeneration)
+}
+
+// TestDiffKeepsRefreshedTokenAnnotation makes sure that a token annotation that
+// the token refresher changed on the host pod stays on the host pod and does
+// not go to the virtual pod.
+func TestDiffKeepsRefreshedTokenAnnotation(t *testing.T) {
+	pClient := testingutil.NewFakeClient(scheme.Scheme)
+	vClient := testingutil.NewFakeClient(scheme.Scheme)
+
+	imageTranslator, err := NewImageTranslator(map[string]string{})
+	assert.NilError(t, err)
+
+	tr := &translator{
+		vClient:         vClient,
+		imageTranslator: imageTranslator,
+		log:             loghelper.New("diff-test"),
+	}
+
+	registerCtx := generictesting.NewFakeRegisterContext(testingutil.NewFakeConfig(), pClient, vClient)
+	syncCtx := registerCtx.ToSyncContext("test")
+	assert.NilError(t, vClient.Create(syncCtx.Context, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "testns"}}))
+
+	tokenAnnotation := ServiceAccountTokenAnnotation + "abcdefgh"
+	hostPod := func(token string) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        "testpod-x-testns",
+				Namespace:   "test",
+				Annotations: map[string]string{tokenAnnotation: token, "team": "a"},
+			},
+			Spec: corev1.PodSpec{
+				Volumes: []corev1.Volume{{
+					Name: "kube-api-access-abcde",
+					VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
+						Sources: []corev1.VolumeProjection{{DownwardAPI: &corev1.DownwardAPIProjection{
+							Items: []corev1.DownwardAPIVolumeFile{{
+								Path:     "token",
+								FieldRef: &corev1.ObjectFieldSelector{APIVersion: "v1", FieldPath: "metadata.annotations['" + tokenAnnotation + "']"},
+							}},
+						}}},
+					}},
+				}},
+			},
+		}
+	}
+	virtualPod := func() *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "testpod", Namespace: "testns", Annotations: map[string]string{"team": "a"}},
+		}
+	}
+
+	pNew := hostPod("new-token")
+	vNew := virtualPod()
+	event := synccontext.NewSyncEventWithOld(hostPod("old-token"), pNew, virtualPod(), vNew)
+	assert.NilError(t, tr.Diff(syncCtx, event))
+
+	assert.Equal(t, pNew.Annotations[tokenAnnotation], "new-token")
+	_, found := vNew.Annotations[tokenAnnotation]
+	assert.Assert(t, !found, "the token annotation must not go to the virtual pod")
+	assert.Equal(t, vNew.Annotations["team"], "a")
+}
+
+// TestDiffKeepsTokenSecretUIDAnnotation makes sure that the secret UID that a
+// host pod keeps is not synced. A tenant must not set it through the virtual
+// pod, and it must not go to the virtual pod.
+func TestDiffKeepsTokenSecretUIDAnnotation(t *testing.T) {
+	pClient := testingutil.NewFakeClient(scheme.Scheme)
+	vClient := testingutil.NewFakeClient(scheme.Scheme)
+
+	imageTranslator, err := NewImageTranslator(map[string]string{})
+	assert.NilError(t, err)
+
+	tr := &translator{
+		vClient:         vClient,
+		imageTranslator: imageTranslator,
+		log:             loghelper.New("diff-test"),
+	}
+
+	registerCtx := generictesting.NewFakeRegisterContext(testingutil.NewFakeConfig(), pClient, vClient)
+	syncCtx := registerCtx.ToSyncContext("test")
+	assert.NilError(t, vClient.Create(syncCtx.Context, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "testns"}}))
+
+	hostPod := func(annotations map[string]string) *corev1.Pod {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "testpod-x-testns", Namespace: "test", Annotations: annotations}}
+	}
+	virtualPod := func(annotations map[string]string) *corev1.Pod {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "testpod", Namespace: "testns", Annotations: annotations}}
+	}
+
+	t.Run("change on the virtual pod", func(t *testing.T) {
+		pNew := hostPod(map[string]string{satoken.SecretUIDAnnotation: "secret-uid", "team": "a"})
+		vNew := virtualPod(map[string]string{satoken.SecretUIDAnnotation: "uid-from-the-tenant", "team": "b"})
+		event := synccontext.NewSyncEventWithOld(hostPod(map[string]string{satoken.SecretUIDAnnotation: "secret-uid", "team": "a"}), pNew, virtualPod(map[string]string{"team": "a"}), vNew)
+		assert.NilError(t, tr.Diff(syncCtx, event))
+
+		assert.Equal(t, pNew.Annotations[satoken.SecretUIDAnnotation], "secret-uid")
+		assert.Equal(t, pNew.Annotations["team"], "b")
+	})
+
+	t.Run("removal from the virtual pod", func(t *testing.T) {
+		pNew := hostPod(map[string]string{satoken.SecretUIDAnnotation: "secret-uid", "team": "a"})
+		vNew := virtualPod(map[string]string{"team": "b"})
+		event := synccontext.NewSyncEventWithOld(hostPod(map[string]string{satoken.SecretUIDAnnotation: "secret-uid", "team": "a"}), pNew, virtualPod(map[string]string{satoken.SecretUIDAnnotation: "uid-from-the-tenant", "team": "a"}), vNew)
+		assert.NilError(t, tr.Diff(syncCtx, event))
+
+		assert.Equal(t, pNew.Annotations[satoken.SecretUIDAnnotation], "secret-uid")
+		assert.Equal(t, pNew.Annotations["team"], "b")
+	})
+
+	t.Run("change on the host pod", func(t *testing.T) {
+		pNew := hostPod(map[string]string{satoken.SecretUIDAnnotation: "secret-uid", "team": "b"})
+		vNew := virtualPod(map[string]string{"team": "a"})
+		event := synccontext.NewSyncEventWithOld(hostPod(map[string]string{"team": "a"}), pNew, virtualPod(map[string]string{"team": "a"}), vNew)
+		assert.NilError(t, tr.Diff(syncCtx, event))
+
+		assert.Equal(t, pNew.Annotations[satoken.SecretUIDAnnotation], "secret-uid")
+		_, found := vNew.Annotations[satoken.SecretUIDAnnotation]
+		assert.Assert(t, !found, "the secret UID must not go to the virtual pod")
+		assert.Equal(t, vNew.Annotations["team"], "b")
+	})
 }

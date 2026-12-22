@@ -52,4 +52,5 @@ var (
 	ExportKubeConfig = Label("exportkubeconfig")
 	Migration        = Label("migration")
 	Misconfig        = Label("misconfig")
+	SATokenRefresh   = Label("satoken-refresh")
 )
