@@ -2467,6 +2467,8 @@ type EtcdEmbedded struct {
 	// The etcd leader defragments one member at a time and only when all members are healthy and caught up.
 	// Members with little reclaimable space are skipped. Prefix the schedule with a time zone to set one,
 	// e.g. "CRON_TZ=Europe/Berlin 0 3 * * 0", otherwise the control plane's local time is used.
+	// API requests to a control plane wait while its etcd member is defragmented. On a single-member cluster
+	// this can temporarily interrupt API access, so schedule it during a maintenance window.
 	// Empty disables scheduled defragmentation.
 	DefragSchedule string `json:"defragSchedule,omitempty" product:"pro"`
 
