@@ -76,6 +76,31 @@ func TestPrintData(t *testing.T) {
 	})
 }
 
+func TestPrintDataEmptyJSONIsArray(t *testing.T) {
+	tmpFile, err := os.CreateTemp("", "printdata_empty_*.log")
+	assert.NilError(t, err)
+	defer os.Remove(tmpFile.Name())
+	defer tmpFile.Close()
+	logger := log.NewStreamLogger(tmpFile, tmpFile, logrus.InfoLevel)
+
+	err = PrintData(logger, "json", []string{"Project"}, []map[string]string{}, func(item map[string]string) []string {
+		return []string{item["Name"]}
+	})
+	assert.NilError(t, err)
+
+	content, err := os.ReadFile(tmpFile.Name())
+	assert.NilError(t, err)
+	assert.Equal(t, strings.TrimSpace(string(content)), "[]")
+}
+
+func TestPrintDataRejectsUnknownFormat(t *testing.T) {
+	logger := log.NewStreamLogger(os.Stdout, os.Stderr, logrus.InfoLevel)
+	err := PrintData(logger, "yaml", []string{"Project"}, []map[string]string{{"Name": "p"}}, func(item map[string]string) []string {
+		return []string{item["Name"]}
+	})
+	assert.ErrorContains(t, err, "unsupported output format")
+}
+
 func filterNonEmpty(lines []string) []string {
 	var out []string
 	for _, line := range lines {
