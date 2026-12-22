@@ -5,9 +5,9 @@ metadata:
   name: {{ .Release.Name }}
 spec:
 {{- with .Values.controlPlane.advanced.podDisruptionBudget }}
-  {{- if .minAvailable }}
+  {{- if ne .minAvailable nil }}
   minAvailable: {{ .minAvailable }}
-  {{- else if .maxUnavailable }}
+  {{- else if ne .maxUnavailable nil }}
   maxUnavailable: {{ .maxUnavailable }}
   {{- end }}
   {{- if .unhealthyPodEvictionPolicy }}
