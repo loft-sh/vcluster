@@ -55,6 +55,10 @@ vcluster list --namespace test
 
 // Run executes the functionality
 func (cmd *ListCmd) Run(cobraCmd *cobra.Command) error {
+	if err := flags.ValidateOutputFormat(cmd.Output); err != nil {
+		return err
+	}
+
 	cfg := cmd.LoadedConfig(cmd.log)
 
 	// If driver has been passed as flag use it, otherwise read it from the config file

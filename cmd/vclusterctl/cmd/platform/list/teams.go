@@ -5,7 +5,6 @@ import (
 
 	"github.com/loft-sh/api/v5/pkg/product"
 	"github.com/loft-sh/log"
-	"github.com/loft-sh/log/table"
 	"github.com/loft-sh/vcluster/pkg/cli/flags"
 	"github.com/loft-sh/vcluster/pkg/platform"
 	"github.com/loft-sh/vcluster/pkg/platform/clihelper"
@@ -16,6 +15,7 @@ import (
 // TeamsCmd holds the cmd flags
 type TeamsCmd struct {
 	*flags.GlobalFlags
+	Output string
 
 	log log.Logger
 }
@@ -42,10 +42,15 @@ vcluster platform list teams
 		},
 	}
 
+	AddOutputFlag(clustersCmd, &cmd.Output)
 	return clustersCmd
 }
 
 func (cmd *TeamsCmd) Run(ctx context.Context) error {
+	if err := flags.ValidateOutputFormat(cmd.Output); err != nil {
+		return err
+	}
+
 	platformClient, err := platform.InitClientFromConfig(ctx, cmd.LoadedConfig(cmd.log))
 	if err != nil {
 		return err
@@ -73,6 +78,5 @@ func (cmd *TeamsCmd) Run(ctx context.Context) error {
 		})
 	}
 
-	table.PrintTable(cmd.log, header, values)
-	return nil
+	return PrintRows(cmd.log, cmd.Output, header, values)
 }
