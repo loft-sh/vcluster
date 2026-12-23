@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -13,11 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loft-sh/vcluster/pkg/authentication/delegatingauthenticator"
 	"github.com/loft-sh/vcluster/pkg/config"
 	"github.com/loft-sh/vcluster/pkg/constants"
 	"github.com/loft-sh/vcluster/pkg/syncer/synccontext"
+	authenticationv1 "k8s.io/api/authentication/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apiserver/pkg/authentication/authenticator"
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/server/dynamiccertificates"
 	certutil "k8s.io/client-go/util/cert"
@@ -243,6 +247,46 @@ func TestServeOnListenerTLSAuthorizesInterceptedRequests(t *testing.T) {
 			}
 			if *gotUser != user.Anonymous {
 				t.Fatalf("expected the subject access review to ask about user %q, got %q", user.Anonymous, *gotUser)
+			}
+		})
+	}
+}
+
+func TestNewAuthenticator(t *testing.T) {
+	const reason = "[invalid bearer token, oidc: email not verified]"
+	accept := authenticator.RequestFunc(func(*http.Request) (*authenticator.Response, bool, error) {
+		return &authenticator.Response{User: &user.DefaultInfo{Name: "platform"}}, true, nil
+	})
+	reject := authenticator.RequestFunc(func(*http.Request) (*authenticator.Response, bool, error) {
+		return nil, false, errors.New("invalid bearer token")
+	})
+
+	tests := []struct {
+		name      string
+		reason    string
+		createErr error
+		next      authenticator.Request
+		wantOK    bool
+		wantErr   string
+	}{
+		{name: "rejection reason is reported", reason: reason, next: reject, wantErr: "[" + reason + ", invalid bearer token]"},
+		{name: "rejection without a reason", next: reject, wantErr: "invalid bearer token"},
+		{name: "rejected token can be accepted later", reason: reason, next: accept, wantOK: true, wantErr: "<nil>"},
+		{name: "failed review stops the chain", createErr: errors.New("unavailable"), next: accept, wantErr: "unavailable"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			virtualClient := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+				Create: func(_ context.Context, _ client.WithWatch, obj client.Object, _ ...client.CreateOption) error {
+					obj.(*authenticationv1.TokenReview).Status.Error = tt.reason
+					return tt.createErr
+				},
+			}).Build()
+			req := &http.Request{Header: http.Header{"Authorization": {"Bearer token"}}}
+
+			_, ok, err := newAuthenticator(delegatingauthenticator.New(virtualClient), tt.next).AuthenticateRequest(req)
+			if ok != tt.wantOK || fmt.Sprint(err) != tt.wantErr {
+				t.Fatalf("expected ok=%t and error %q, got ok=%t and error %v", tt.wantOK, tt.wantErr, ok, err)
 			}
 		})
 	}
