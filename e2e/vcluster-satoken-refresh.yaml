@@ -1,0 +1,18 @@
+controlPlane:
+  statefulSet:
+    image:
+      registry: ""
+      repository: {{.Repository}}
+      tag: {{.Tag}}
+
+sync:
+  toHost:
+    pods:
+      # Keep the tokens in host pod annotations. The other suites keep them in secrets.
+      useSecretsForSATokens: false
+  fromHost:
+    nodes:
+      enabled: true
+      selector:
+        labels:
+          kubernetes.io/hostname: "{{.HostClusterName}}-control-plane"

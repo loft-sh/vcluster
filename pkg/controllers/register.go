@@ -21,6 +21,7 @@ import (
 	"github.com/loft-sh/vcluster/pkg/controllers/coredns"
 	"github.com/loft-sh/vcluster/pkg/controllers/k8sdefaultendpoint"
 	"github.com/loft-sh/vcluster/pkg/controllers/podsecurity"
+	"github.com/loft-sh/vcluster/pkg/controllers/resources/pods/tokenrefresh"
 	"github.com/loft-sh/vcluster/pkg/snapshot"
 	"github.com/loft-sh/vcluster/pkg/util/loghelper"
 	"github.com/pkg/errors"
@@ -105,6 +106,14 @@ func RegisterControllers(ctx *synccontext.ControllerContext, syncers []syncertyp
 			if err != nil {
 				return errors.Wrapf(err, "start %s syncer", v.Name())
 			}
+		}
+	}
+
+	// replace the service account tokens of synced pods before they expire
+	if ctx.Config.Sync.ToHost.Pods.Enabled {
+		err = tokenrefresh.Register(registerContext)
+		if err != nil {
+			return errors.Wrap(err, "register pod token refresher")
 		}
 	}
 
