@@ -2399,9 +2399,6 @@ type EtcdEmbedded struct {
 	// It also bounds each member's defragmentation in a scheduled run, where "0s" means the default of 5m.
 	DefragTimeout Duration `json:"defragTimeout,omitempty" product:"pro"`
 
-<<<<<<< HEAD
-	// ExtraArgs are additional arguments to pass to the embedded etcd.
-=======
 	// DefragSchedule defragments the etcd members on a cron schedule while vCluster runs, e.g. "0 3 * * 0".
 	// The etcd leader defragments one member at a time and only when all members are healthy and caught up.
 	// Members with little reclaimable space are skipped. Prefix the schedule with a time zone to set one,
@@ -2411,8 +2408,7 @@ type EtcdEmbedded struct {
 	// Empty disables scheduled defragmentation.
 	DefragSchedule string `json:"defragSchedule,omitempty" product:"pro"`
 
-	// ExtraArgs sets additional arguments to pass to the embedded etcd.
->>>>>>> 16c7a4da3 (feat(etcd): defragment embedded etcd on a schedule)
+	// ExtraArgs are additional arguments to pass to the embedded etcd.
 	ExtraArgs []string `json:"extraArgs,omitempty"`
 }
 
