@@ -405,9 +405,6 @@ controlPlane:
         # vCluster fails to start if exceeded. Set to "0s" to skip the defragmentation on startup.
         # It also bounds each member's defragmentation in a scheduled run, where "0s" means the default of 5m.
         defragTimeout: 5m
-<<<<<<< HEAD
-        # ExtraArgs are additional arguments to pass to the embedded etcd.
-=======
         # DefragSchedule defragments the etcd members on a cron schedule while vCluster runs, e.g. "0 3 * * 0".
         # The etcd leader defragments one member at a time and only when all members are healthy and caught up.
         # Members with little reclaimable space are skipped. Prefix the schedule with a time zone to set one,
@@ -416,8 +413,7 @@ controlPlane:
         # this can temporarily interrupt API access, so schedule it during a maintenance window.
         # Empty disables scheduled defragmentation.
         defragSchedule: ""
-        # ExtraArgs sets additional arguments to pass to the embedded etcd.
->>>>>>> 16c7a4da3 (feat(etcd): defragment embedded etcd on a schedule)
+        # ExtraArgs are additional arguments to pass to the embedded etcd.
         extraArgs: []
       # External defines to use a self-hosted external etcd that is not deployed by the helm chart
       external:
