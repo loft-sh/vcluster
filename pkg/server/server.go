@@ -31,6 +31,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/runtime/serializer"
+	utilerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apiserver/pkg/admission"
 	"k8s.io/apiserver/pkg/admission/initializer"
@@ -308,11 +309,7 @@ func (s *Server) ServeOnListenerTLS(ctx *synccontext.ControllerContext) error {
 	// 1. try the service account token one first since it's cheap to check this.
 	// 2. try the extra authenticators like platform that might take longer
 	// 3. last is the certificate authenticator
-	authenticators := []authenticator.Request{}
-	authenticators = append(authenticators, delegatingauthenticator.New(s.uncachedVirtualClient))
-	authenticators = append(authenticators, platformauthenticator.Default)
-	authenticators = append(authenticators, serverConfig.Authentication.Authenticator)
-	serverConfig.Authentication.Authenticator = unionauthentication.NewFailOnError(authenticators...)
+	serverConfig.Authentication.Authenticator = newAuthenticator(delegatingauthenticator.New(s.uncachedVirtualClient), platformauthenticator.Default, serverConfig.Authentication.Authenticator)
 
 	// create server
 	klog.Info("Starting tls proxy server at " + ctx.Config.ControlPlane.Proxy.BindAddress + ":" + strconv.Itoa(ctx.Config.ControlPlane.Proxy.Port))
@@ -323,6 +320,25 @@ func (s *Server) ServeOnListenerTLS(ctx *synccontext.ControllerContext) error {
 
 	<-stopped
 	return nil
+}
+
+// newAuthenticator tries the virtual api server first and then the others, stopping at the first error.
+// A token the virtual api server rejects might still be valid for the others, so a rejection does not stop
+// the chain. Its reason is only reported if the others don't authenticate the request either.
+func newAuthenticator(virtual authenticator.Request, others ...authenticator.Request) authenticator.Request {
+	next := unionauthentication.NewFailOnError(others...)
+	return authenticator.RequestFunc(func(req *http.Request) (*authenticator.Response, bool, error) {
+		resp, ok, reviewErr := virtual.AuthenticateRequest(req)
+		if ok || (reviewErr != nil && !errors.As(reviewErr, new(delegatingauthenticator.ReviewError))) {
+			return resp, ok, reviewErr
+		}
+
+		resp, ok, err := next.AuthenticateRequest(req)
+		if ok || reviewErr == nil {
+			return resp, ok, err
+		}
+		return nil, false, utilerrors.NewAggregate([]error{reviewErr, err})
+	})
 }
 
 func metricsAuthNonResources() []delegatingauthorizer.PathVerb {

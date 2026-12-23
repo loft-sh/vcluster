@@ -17,6 +17,13 @@ var (
 	cacheTime = 5 * time.Second
 )
 
+// ReviewError is the reason the virtual api server gave for rejecting a token.
+type ReviewError string
+
+func (e ReviewError) Error() string {
+	return string(e)
+}
+
 func New(client client.Client) authenticator.Request {
 	cache, _ := lru.New[string, cacheEntry](512)
 	return bearertoken.New(&delegatingAuthenticator{
@@ -53,6 +60,9 @@ func (d *delegatingAuthenticator) AuthenticateToken(ctx context.Context, token s
 	if err != nil {
 		return nil, false, err
 	} else if !tokReview.Status.Authenticated {
+		if tokReview.Status.Error != "" {
+			return nil, false, ReviewError(tokReview.Status.Error)
+		}
 		return nil, false, nil
 	}
 
