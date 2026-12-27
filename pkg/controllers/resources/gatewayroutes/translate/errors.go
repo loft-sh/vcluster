@@ -31,6 +31,13 @@ func IsUnsupportedReference(err error) bool {
 	return errors.Is(err, errUnsupportedReference)
 }
 
-func unsupportedReferencef(format string, args ...any) error {
+// UnsupportedReferencef returns an UnsupportedReferenceError with a formatted
+// message. It is a terminal condition: retrying cannot succeed until the user
+// changes the spec, so callers must surface it and stop rather than requeue.
+func UnsupportedReferencef(format string, args ...any) error {
 	return &UnsupportedReferenceError{msg: fmt.Sprintf(format, args...)}
+}
+
+func unsupportedReferencef(format string, args ...any) error {
+	return UnsupportedReferencef(format, args...)
 }
