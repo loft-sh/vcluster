@@ -131,6 +131,13 @@ func filterToHost(ctx *synccontext.SyncContext, routeNamespace string, filter *g
 		}
 	}
 
+	// An ExtensionRef points at a tenant CRD (for example traefik.io/Middleware)
+	// whose host translation has no mapper; copying it unchanged would leave the
+	// host route referencing an object that does not exist.
+	if filter.ExtensionRef != nil {
+		return routetranslate.UnsupportedReferencef("extensionRef group %q kind %q is not supported", filter.ExtensionRef.Group, filter.ExtensionRef.Kind)
+	}
+
 	return nil
 }
 
