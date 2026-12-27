@@ -72,9 +72,17 @@ func (s *eventSyncer) Sync(ctx *synccontext.SyncContext, event *synccontext.Sync
 	}()
 
 	// update event
+	syncedObject := event.Virtual.InvolvedObject
 	err = s.translateEvent(ctx, event.Host, event.Virtual)
 	if err != nil {
 		return ctrl.Result{}, resources.IgnoreAcceptableErrors(err)
+	}
+
+	// The involved object's resource version belongs to the time the event was
+	// emitted. Following later changes of the object would rewrite the event on
+	// every resync, although the host event is the same.
+	if syncedObject.ResourceVersion != "" && syncedObject.UID == event.Virtual.InvolvedObject.UID {
+		event.Virtual.InvolvedObject.ResourceVersion = syncedObject.ResourceVersion
 	}
 
 	return ctrl.Result{}, nil

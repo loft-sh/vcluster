@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func newFakeSyncer(t *testing.T, ctx *synccontext.RegisterContext) (*synccontext.SyncContext, *eventSyncer) {
@@ -33,6 +34,8 @@ func TestSync(t *testing.T) {
 			Namespace: "test",
 		},
 	}
+	vPodChanged := vPod.DeepCopy()
+	vPodChanged.ResourceVersion = "1000"
 	pPod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      translate.Default.HostName(nil, vPod.Name, vPod.Namespace).Name,
@@ -116,8 +119,37 @@ func TestSync(t *testing.T) {
 			},
 			Sync: func(registerContext *synccontext.RegisterContext) {
 				syncContext, syncer := newFakeSyncer(t, registerContext)
-				_, err := syncer.Sync(syncContext, synccontext.NewSyncEvent(pEventUpdated, vEvent))
+				_, err := syncer.Sync(syncContext, synccontext.NewSyncEvent(pEventUpdated, vEvent.DeepCopy()))
 				assert.NilError(t, err)
+			},
+		},
+		{
+			Name: "Don't rewrite event when only the involved object changed",
+			InitialVirtualState: []runtime.Object{
+				vNamespace,
+				vPodChanged,
+				vEvent,
+			},
+			InitialPhysicalState: []runtime.Object{
+				pPod,
+				pEvent,
+			},
+			ExpectedVirtualState: map[schema.GroupVersionKind][]runtime.Object{
+				corev1.SchemeGroupVersion.WithKind("Event"): {
+					vEvent,
+				},
+			},
+			Sync: func(registerContext *synccontext.RegisterContext) {
+				syncContext, syncer := newFakeSyncer(t, registerContext)
+				before := &corev1.Event{}
+				assert.NilError(t, syncContext.VirtualClient.Get(syncContext, client.ObjectKeyFromObject(vEvent), before))
+
+				_, err := syncer.Sync(syncContext, synccontext.NewSyncEvent(pEvent.DeepCopy(), before.DeepCopy()))
+				assert.NilError(t, err)
+
+				after := &corev1.Event{}
+				assert.NilError(t, syncContext.VirtualClient.Get(syncContext, client.ObjectKeyFromObject(vEvent), after))
+				assert.Equal(t, after.ResourceVersion, before.ResourceVersion)
 			},
 		},
 	})
