@@ -185,3 +185,73 @@ func TestRestoreDockerMetadataParsing(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Equal(t, "test-cluster", parsed.Name)
 }
+
+func TestPrepareRestoreCreateOptionsValuesPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	snapshotFile := filepath.Join(dir, "snapshot.yaml")
+	userFile1 := filepath.Join(dir, "user1.yaml")
+	userFile2 := filepath.Join(dir, "user2.yaml")
+
+	err := os.WriteFile(snapshotFile, []byte("controlPlane:\n  distro:\n    k8s:\n      version: v1.31.1\n  statefulSet:\n    highAvailability:\n      replicas: 3\n"), 0644)
+	assert.NilError(t, err)
+	err = os.WriteFile(userFile1, []byte("controlPlane:\n  distro:\n    k8s:\n      version: v1.32.0\n"), 0644)
+	assert.NilError(t, err)
+	err = os.WriteFile(userFile2, []byte("controlPlane:\n  distro:\n    k8s:\n      version: v1.32.1\n"), 0644)
+	assert.NilError(t, err)
+
+	t.Run("user values override snapshot values while preserving unset snapshot keys", func(t *testing.T) {
+		caller := &CreateOptions{
+			Restore: "./snap.tar.gz",
+			Values:  []string{userFile1},
+		}
+		opts := prepareRestoreCreateOptions(caller, "0.24.0", snapshotFile)
+		assert.DeepEqual(t, opts.Values, []string{snapshotFile, userFile1})
+		assert.Equal(t, opts.Restore, "")
+		assert.Equal(t, opts.ChartVersion, "0.24.0")
+		// Caller slice and fields must not be mutated.
+		assert.DeepEqual(t, caller.Values, []string{userFile1})
+		assert.Equal(t, caller.Restore, "./snap.tar.gz")
+
+		merged, err := mergeAllValues(opts.SetValues, opts.Values, "")
+		assert.NilError(t, err)
+		parsed, err := parseString(merged)
+		assert.NilError(t, err)
+
+		cp := parsed["controlPlane"].(map[string]interface{})
+		k8s := cp["distro"].(map[string]interface{})["k8s"].(map[string]interface{})
+		assert.Equal(t, k8s["version"], "v1.32.0")
+		ha := cp["statefulSet"].(map[string]interface{})["highAvailability"].(map[string]interface{})
+		assert.Equal(t, ha["replicas"], float64(3))
+	})
+
+	t.Run("multiple user values preserve order and set flags take highest precedence", func(t *testing.T) {
+		caller := &CreateOptions{
+			Values:    []string{userFile1, userFile2},
+			SetValues: []string{"controlPlane.distro.k8s.version=v1.33.0"},
+		}
+		opts := prepareRestoreCreateOptions(caller, "0.24.0", snapshotFile)
+		assert.DeepEqual(t, opts.Values, []string{snapshotFile, userFile1, userFile2})
+
+		merged, err := mergeAllValues(opts.SetValues, opts.Values, "")
+		assert.NilError(t, err)
+		parsed, err := parseString(merged)
+		assert.NilError(t, err)
+
+		k8s := parsed["controlPlane"].(map[string]interface{})["distro"].(map[string]interface{})["k8s"].(map[string]interface{})
+		assert.Equal(t, k8s["version"], "v1.33.0")
+	})
+
+	t.Run("nil caller uses snapshot values", func(t *testing.T) {
+		opts := prepareRestoreCreateOptions(nil, "0.24.0", snapshotFile)
+		assert.DeepEqual(t, opts.Values, []string{snapshotFile})
+		assert.Equal(t, opts.Connect, true)
+		assert.Equal(t, opts.UpdateCurrent, true)
+		assert.Equal(t, opts.ChartVersion, "0.24.0")
+	})
+
+	t.Run("empty snapshot values keeps caller values unchanged", func(t *testing.T) {
+		caller := &CreateOptions{Values: []string{userFile1}}
+		opts := prepareRestoreCreateOptions(caller, "0.24.0", "")
+		assert.DeepEqual(t, opts.Values, []string{userFile1})
+	})
+}

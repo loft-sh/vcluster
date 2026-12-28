@@ -168,8 +168,42 @@ func RestoreDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapshot
 		return fmt.Errorf("snapshot does not contain a vCluster version; please create the cluster manually: vcluster create %s --chart-version <version>", vClusterName)
 	}
 
-	// Use caller's CreateOptions if provided (from vcluster create --restore),
-	// otherwise build minimal options from snapshot metadata.
+	var snapshotValuesFile string
+	if metadata.VClusterYAML != "" {
+		tmpFile, err := os.CreateTemp(tempDir, "vcluster-restore-*.yaml")
+		if err != nil {
+			return fmt.Errorf("failed to create temp values file: %w", err)
+		}
+		defer os.Remove(tmpFile.Name())
+		if _, err := tmpFile.WriteString(metadata.VClusterYAML); err != nil {
+			return fmt.Errorf("failed to write temp values file: %w", err)
+		}
+		tmpFile.Close()
+		snapshotValuesFile = tmpFile.Name()
+	}
+
+	// If restoring to a different name, write a marker file with the original
+	// hostname so CreateDocker uses it instead of the new cluster name. This
+	// ensures the kubelet re-registers with the node name that matches etcd data.
+	if metadata.Name != "" && metadata.Name != vClusterName {
+		hostnameFile := filepath.Join(configDir, ".restore-hostname")
+		_ = os.WriteFile(hostnameFile, []byte(metadata.Name), 0644)
+	}
+
+	createOpts := prepareRestoreCreateOptions(callerOpts, chartVersion, snapshotValuesFile)
+
+	if err := CreateDocker(ctx, createOpts, globalFlags, vClusterName, log); err != nil {
+		return fmt.Errorf("failed to create vCluster from restored snapshot: %w", err)
+	}
+
+	log.Donef("Successfully restored vCluster %s from snapshot", vClusterName)
+	return nil
+}
+
+// prepareRestoreCreateOptions builds the CreateOptions passed to CreateDocker
+// from the caller's options, snapshot chart version, and optional snapshot
+// vcluster.yaml file path.
+func prepareRestoreCreateOptions(callerOpts *CreateOptions, chartVersion, snapshotValuesFile string) *CreateOptions {
 	var createOpts *CreateOptions
 	if callerOpts == nil {
 		createOpts = &CreateOptions{
@@ -192,36 +226,11 @@ func RestoreDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapshot
 	if createOpts.ChartVersion == "" || createOpts.ChartVersion == upgrade.DevelopmentVersion {
 		createOpts.ChartVersion = chartVersion
 	}
-
-	// If restoring to a different name, write a marker file with the original
-	// hostname so CreateDocker uses it instead of the new cluster name. This
-	// ensures the kubelet re-registers with the node name that matches etcd data.
-	if metadata.Name != "" && metadata.Name != vClusterName {
-		hostnameFile := filepath.Join(configDir, ".restore-hostname")
-		_ = os.WriteFile(hostnameFile, []byte(metadata.Name), 0644)
+	if snapshotValuesFile != "" {
+		// Prepend snapshot values so caller-provided -f/--values files override them.
+		createOpts.Values = append([]string{snapshotValuesFile}, createOpts.Values...)
 	}
-
-	// If the snapshot contains a vcluster.yaml, pass it as a values file so that
-	// any custom configuration (including multi-node definitions) is preserved.
-	if metadata.VClusterYAML != "" {
-		tmpFile, err := os.CreateTemp(tempDir, "vcluster-restore-*.yaml")
-		if err != nil {
-			return fmt.Errorf("failed to create temp values file: %w", err)
-		}
-		defer os.Remove(tmpFile.Name())
-		if _, err := tmpFile.WriteString(metadata.VClusterYAML); err != nil {
-			return fmt.Errorf("failed to write temp values file: %w", err)
-		}
-		tmpFile.Close()
-		createOpts.Values = append(createOpts.Values, tmpFile.Name())
-	}
-
-	if err := CreateDocker(ctx, createOpts, globalFlags, vClusterName, log); err != nil {
-		return fmt.Errorf("failed to create vCluster from restored snapshot: %w", err)
-	}
-
-	log.Donef("Successfully restored vCluster %s from snapshot", vClusterName)
-	return nil
+	return createOpts
 }
 
 // importDockerVolumeFromReader creates a Docker volume and populates it by piping
