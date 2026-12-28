@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/loft-sh/log"
@@ -104,6 +106,13 @@ func RestoreDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapshot
 		return fmt.Errorf("failed to create config directory: %w", err)
 	}
 
+	// Track the volumes the metadata promises, so an archive that lost some of them
+	// is rejected instead of starting a cluster on empty volumes.
+	missingVolumes := map[string]struct{}{}
+	for _, vol := range metadata.Volumes {
+		missingVolumes[vol.LogicalName] = struct{}{}
+	}
+
 	// Stream remaining entries: volumes are piped directly to Docker,
 	// config files are written directly to disk. No buffering.
 	for {
@@ -126,6 +135,7 @@ func RestoreDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapshot
 			if err := importDockerVolumeFromReader(ctx, dockerVolumeName, tr); err != nil {
 				return fmt.Errorf("failed to restore volume %s: %w", logicalName, err)
 			}
+			delete(missingVolumes, logicalName)
 
 		case strings.HasPrefix(header.Name, "config/"):
 			relPath := strings.TrimPrefix(header.Name, "config/")
@@ -159,6 +169,10 @@ func RestoreDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapshot
 			}
 			outFile.Close()
 		}
+	}
+
+	if len(missingVolumes) > 0 {
+		return fmt.Errorf("snapshot is incomplete, missing volumes: %s", strings.Join(slices.Sorted(maps.Keys(missingVolumes)), ", "))
 	}
 
 	// Start the cluster using the restored volumes.

@@ -8,9 +8,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
+	snapshotapi "github.com/loft-sh/api/v5/pkg/snapshot"
+	"github.com/loft-sh/log"
+	"github.com/loft-sh/vcluster/pkg/cli/flags"
 	"gotest.tools/v3/assert"
 )
 
@@ -184,4 +188,74 @@ func TestRestoreDockerMetadataParsing(t *testing.T) {
 	err = json.Unmarshal(data, &parsed)
 	assert.NilError(t, err)
 	assert.Equal(t, "test-cluster", parsed.Name)
+}
+
+// fakeDocker puts a docker CLI on the PATH that runs the given shell script.
+func fakeDocker(t *testing.T, script string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake docker CLI is a shell script")
+	}
+
+	binDir := t.TempDir()
+	assert.NilError(t, os.WriteFile(filepath.Join(binDir, "docker"), []byte("#!/bin/sh\n"+script), 0755))
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestSnapshotDockerFailedExportKeepsEarlierSnapshot(t *testing.T) {
+	// The control plane container exists but is stopped, and every volume export fails.
+	fakeDocker(t, `case "$1" in
+inspect) echo false ;;
+run) echo "no space left on device" >&2; exit 1 ;;
+esac
+`)
+
+	dir := t.TempDir()
+	snapshotPath := filepath.Join(dir, "snapshot.tar.gz")
+	assert.NilError(t, os.WriteFile(snapshotPath, []byte("earlier snapshot"), 0644))
+
+	globalFlags := &flags.GlobalFlags{Config: filepath.Join(t.TempDir(), "config.json")}
+	err := SnapshotDocker(t.Context(), globalFlags, &snapshotapi.Options{SnapshotTempDir: t.TempDir()}, "test", snapshotPath, log.Discard)
+	assert.ErrorContains(t, err, "failed to export volume")
+
+	content, err := os.ReadFile(snapshotPath)
+	assert.NilError(t, err)
+	assert.Assert(t, string(content) == "earlier snapshot", "the earlier snapshot should be left alone")
+
+	entries, err := os.ReadDir(dir)
+	assert.NilError(t, err)
+	assert.Equal(t, 1, len(entries), "the partial archive should be removed")
+}
+
+func TestRestoreDockerRejectsMissingVolumes(t *testing.T) {
+	// No control plane container exists yet, and volume imports succeed.
+	fakeDocker(t, `case "$1" in
+inspect) exit 1 ;;
+run) cat >/dev/null ;;
+esac
+`)
+
+	metaBytes, err := json.Marshal(DockerSnapshotMetadata{
+		Name: "test",
+		Volumes: []SnapshotVolume{
+			{LogicalName: "cp.etc", ArchivePath: "volumes/cp.etc.tar"},
+			{LogicalName: "cp.var", ArchivePath: "volumes/cp.var.tar"},
+		},
+	})
+	assert.NilError(t, err)
+
+	var archive bytes.Buffer
+	gw := gzip.NewWriter(&archive)
+	tw := tar.NewWriter(gw)
+	assert.NilError(t, addBytesToTar(tw, "metadata.json", metaBytes))
+	assert.NilError(t, addBytesToTar(tw, "volumes/cp.etc.tar", []byte("etc")))
+	assert.NilError(t, tw.Close())
+	assert.NilError(t, gw.Close())
+
+	snapshotPath := filepath.Join(t.TempDir(), "snapshot.tar.gz")
+	assert.NilError(t, os.WriteFile(snapshotPath, archive.Bytes(), 0644))
+
+	globalFlags := &flags.GlobalFlags{Config: filepath.Join(t.TempDir(), "config.json")}
+	err = RestoreDocker(t.Context(), globalFlags, snapshotPath, "", nil, t.TempDir(), log.Discard)
+	assert.ErrorContains(t, err, "snapshot is incomplete, missing volumes: cp.var")
 }

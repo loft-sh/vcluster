@@ -146,11 +146,19 @@ func SnapshotDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapsho
 		defer os.Remove(localPath)
 	}
 
-	// Create the output file.
-	outFile, err := os.Create(localPath)
+	// Write next to the final path and move the archive into place only once it is
+	// complete. The deferred Close calls below finalize the tar and gzip streams on
+	// errors as well, so a failed export would otherwise leave a readable archive
+	// with missing volumes, in place of any earlier snapshot at this path.
+	if info, err := os.Stat(localPath); err == nil && info.IsDir() {
+		return fmt.Errorf("failed to create snapshot file: %s is a directory", localPath)
+	}
+	partialPath := localPath + ".partial"
+	outFile, err := os.Create(partialPath)
 	if err != nil {
 		return fmt.Errorf("failed to create snapshot file: %w", err)
 	}
+	defer os.Remove(partialPath)
 	defer outFile.Close()
 
 	gw := gzip.NewWriter(outFile)
@@ -195,6 +203,9 @@ func SnapshotDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapsho
 	}
 	if err := outFile.Close(); err != nil {
 		return fmt.Errorf("failed to close snapshot file: %w", err)
+	}
+	if err := os.Rename(partialPath, localPath); err != nil {
+		return fmt.Errorf("failed to move snapshot file into place: %w", err)
 	}
 
 	if isRemote {
