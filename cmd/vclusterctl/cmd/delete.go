@@ -70,7 +70,7 @@ func (cmd *DeleteCmd) Run(cobraCmd *cobra.Command, args []string) error {
 		return fmt.Errorf("parse driver type: %w", err)
 	}
 
-	if err := validateNamespaceForDriver(cobraCmd, driverType); err != nil {
+	if err := validateNamespaceForDriver(cobraCmd, driverType, config.HelmDriver); err != nil {
 		return err 
 	}
 		
