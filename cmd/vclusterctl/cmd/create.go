@@ -87,6 +87,10 @@ func (cmd *CreateCmd) Run(cobraCmd *cobra.Command, args []string) error {
 		return fmt.Errorf("parse driver type: %w", err)
 	}
 
+	if err := validateNamespaceForDriver(cobraCmd, driver, config.HelmDriver, config.PlatformDriver); err != nil { 
+		return err
+	} 
+	
 	ctx := cobraCmd.Context()
 
 	// check if there is a platform client or we skip the info message
