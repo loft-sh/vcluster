@@ -146,11 +146,20 @@ func SnapshotDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapsho
 		defer os.Remove(localPath)
 	}
 
-	// Create the output file.
-	outFile, err := os.Create(localPath)
+	// Write next to the final path and move the archive into place only once it is
+	// complete. The deferred Close calls below finalize the tar and gzip streams on
+	// errors as well, so a failed export would otherwise leave a readable archive
+	// with missing volumes, in place of any earlier snapshot at this path.
+	localPath, err = followSymlinks(localPath)
+	if err != nil {
+		return fmt.Errorf("failed to resolve snapshot path: %w", err)
+	}
+	partialPath := localPath + ".partial"
+	outFile, err := createPartialFile(partialPath, localPath)
 	if err != nil {
 		return fmt.Errorf("failed to create snapshot file: %w", err)
 	}
+	defer os.Remove(partialPath)
 	defer outFile.Close()
 
 	gw := gzip.NewWriter(outFile)
@@ -196,6 +205,9 @@ func SnapshotDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapsho
 	if err := outFile.Close(); err != nil {
 		return fmt.Errorf("failed to close snapshot file: %w", err)
 	}
+	if err := os.Rename(partialPath, localPath); err != nil {
+		return fmt.Errorf("failed to move snapshot file into place: %w", err)
+	}
 
 	if isRemote {
 		log.Infof("Pushing snapshot to %s...", outputPath)
@@ -207,6 +219,59 @@ func SnapshotDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapsho
 		log.Donef("Snapshot saved to %s", outputPath)
 	}
 	return nil
+}
+
+// followSymlinks returns the path a file would be written to if it was opened at path.
+// Unlike filepath.EvalSymlinks, it also follows links whose target does not exist yet.
+func followSymlinks(path string) (string, error) {
+	for range 40 {
+		target, err := os.Readlink(path)
+		if err != nil {
+			// Not a symlink, or nothing exists at this path yet.
+			return path, nil
+		}
+		if !filepath.IsAbs(target) {
+			// Don't clean the path, ".." must be resolved after any symlinked directory.
+			dir, _ := filepath.Split(path)
+			target = dir + target
+		}
+		path = target
+	}
+	return "", fmt.Errorf("too many levels of symbolic links: %s", path)
+}
+
+// createPartialFile creates the file at partialPath that later replaces finalPath. If finalPath
+// already exists, it has to be a writable regular file and its permissions are carried over.
+func createPartialFile(partialPath, finalPath string) (*os.File, error) {
+	info, err := os.Stat(finalPath)
+	if os.IsNotExist(err) {
+		return os.Create(partialPath)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", finalPath)
+	}
+
+	// Renaming over a file ignores its permissions, so check here that it may be written.
+	existing, err := os.OpenFile(finalPath, os.O_WRONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+	existing.Close()
+
+	partial, err := os.OpenFile(partialPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, info.Mode().Perm())
+	if err != nil {
+		return nil, err
+	}
+	// The mode above is subject to the umask and ignored if the partial file already exists.
+	if err := partial.Chmod(info.Mode().Perm()); err != nil {
+		partial.Close()
+		os.Remove(partialPath)
+		return nil, err
+	}
+	return partial, nil
 }
 
 // detectVersionFromContainer inspects the container's bind mounts to find the vcluster
