@@ -22,9 +22,10 @@ import (
 // RestoreDocker restores a Docker-based vCluster from a snapshot archive created by SnapshotDocker.
 // If targetName is empty, the original vCluster name from the snapshot is used.
 //
-// The archive is processed in a single streaming pass to avoid loading multi-GB snapshots
-// into memory. Tar entries are handled as they arrive: metadata is parsed first, volume
-// entries are piped directly to Docker, and config files are written directly to disk.
+// The archive is streamed to avoid loading multi-GB snapshots into memory. A first pass
+// parses the metadata and checks that every volume is present, before anything is created.
+// A second pass pipes volume entries directly to Docker and writes config files directly
+// to disk.
 // callerOpts may be nil (standalone restore) or the user's CreateOptions (create --restore).
 func RestoreDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapshotPath, targetName string, callerOpts *CreateOptions, tempDir string, log log.Logger) error {
 	// make sure a docker daemon is reachable, falling back to podman if available
@@ -100,17 +101,25 @@ func RestoreDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapshot
 
 	log.Infof("Restoring Docker-based vCluster from snapshot (note: Docker snapshots can only be restored as Docker-based vClusters, not helm or platform-based)")
 
+	// Check the archive before importing anything. Volumes of a rejected restore would
+	// stay behind and be picked up by a later create or restore with the same name.
+	if err := checkSnapshotVolumes(tr, metadata.Volumes); err != nil {
+		return err
+	}
+
+	// Rewind for the second pass. It skips over metadata.json.
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("failed to rewind snapshot file: %w", err)
+	}
+	if err := gr.Reset(f); err != nil {
+		return fmt.Errorf("failed to reset gzip reader: %w", err)
+	}
+	tr = tar.NewReader(gr)
+
 	// Prepare config directory.
 	configDir := filepath.Join(filepath.Dir(globalFlags.Config), "docker", "vclusters", vClusterName)
 	if err := os.MkdirAll(configDir, 0755); err != nil {
 		return fmt.Errorf("failed to create config directory: %w", err)
-	}
-
-	// Track the volumes the metadata promises, so an archive that lost some of them
-	// is rejected instead of starting a cluster on empty volumes.
-	missingVolumes := map[string]struct{}{}
-	for _, vol := range metadata.Volumes {
-		missingVolumes[vol.LogicalName] = struct{}{}
 	}
 
 	// Stream remaining entries: volumes are piped directly to Docker,
@@ -127,15 +136,13 @@ func RestoreDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapshot
 		switch {
 		case strings.HasPrefix(header.Name, "volumes/"):
 			// Resolve the Docker volume name from the archive path.
-			logicalName := strings.TrimPrefix(header.Name, "volumes/")
-			logicalName = strings.TrimSuffix(logicalName, ".tar")
+			logicalName := logicalVolumeName(header.Name)
 			dockerVolumeName := resolveDockerVolumeName(vClusterName, logicalName)
 
 			log.Infof("Restoring volume %s...", logicalName)
 			if err := importDockerVolumeFromReader(ctx, dockerVolumeName, tr); err != nil {
 				return fmt.Errorf("failed to restore volume %s: %w", logicalName, err)
 			}
-			delete(missingVolumes, logicalName)
 
 		case strings.HasPrefix(header.Name, "config/"):
 			relPath := strings.TrimPrefix(header.Name, "config/")
@@ -169,10 +176,6 @@ func RestoreDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapshot
 			}
 			outFile.Close()
 		}
-	}
-
-	if len(missingVolumes) > 0 {
-		return fmt.Errorf("snapshot is incomplete, missing volumes: %s", strings.Join(slices.Sorted(maps.Keys(missingVolumes)), ", "))
 	}
 
 	// Start the cluster using the restored volumes.
@@ -236,6 +239,39 @@ func RestoreDocker(ctx context.Context, globalFlags *flags.GlobalFlags, snapshot
 
 	log.Donef("Successfully restored vCluster %s from snapshot", vClusterName)
 	return nil
+}
+
+// checkSnapshotVolumes reads the remaining archive entries and returns an error if the
+// archive is unreadable or lacks any of the volumes listed in its metadata.
+func checkSnapshotVolumes(tr *tar.Reader, volumes []SnapshotVolume) error {
+	missing := map[string]struct{}{}
+	for _, vol := range volumes {
+		missing[vol.LogicalName] = struct{}{}
+	}
+
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("failed to read tar entry: %w", err)
+		}
+		if strings.HasPrefix(header.Name, "volumes/") {
+			delete(missing, logicalVolumeName(header.Name))
+		}
+	}
+
+	if len(missing) > 0 {
+		return fmt.Errorf("snapshot is incomplete, missing volumes: %s", strings.Join(slices.Sorted(maps.Keys(missing)), ", "))
+	}
+	return nil
+}
+
+// logicalVolumeName returns the logical volume name for an archive path,
+// e.g. "cp.var" for "volumes/cp.var.tar".
+func logicalVolumeName(archivePath string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(archivePath, "volumes/"), ".tar")
 }
 
 // importDockerVolumeFromReader creates a Docker volume and populates it by piping

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -227,13 +228,10 @@ esac
 	assert.Equal(t, 1, len(entries), "the partial archive should be removed")
 }
 
-func TestRestoreDockerRejectsMissingVolumes(t *testing.T) {
-	// No control plane container exists yet, and volume imports succeed.
-	fakeDocker(t, `case "$1" in
-inspect) exit 1 ;;
-run) cat >/dev/null ;;
-esac
-`)
+// writeTestSnapshot writes a snapshot whose metadata lists the etc and var volumes of the
+// control plane, but which only contains the given ones. Each holds its own name as content.
+func writeTestSnapshot(t *testing.T, volumes ...string) string {
+	t.Helper()
 
 	metaBytes, err := json.Marshal(DockerSnapshotMetadata{
 		Name: "test",
@@ -248,14 +246,199 @@ esac
 	gw := gzip.NewWriter(&archive)
 	tw := tar.NewWriter(gw)
 	assert.NilError(t, addBytesToTar(tw, "metadata.json", metaBytes))
-	assert.NilError(t, addBytesToTar(tw, "volumes/cp.etc.tar", []byte("etc")))
+	for _, volume := range volumes {
+		assert.NilError(t, addBytesToTar(tw, "volumes/cp."+volume+".tar", []byte(volume)))
+	}
+	assert.NilError(t, addBytesToTar(tw, "config/vcluster.yaml", []byte("test: true")))
 	assert.NilError(t, tw.Close())
 	assert.NilError(t, gw.Close())
 
 	snapshotPath := filepath.Join(t.TempDir(), "snapshot.tar.gz")
 	assert.NilError(t, os.WriteFile(snapshotPath, archive.Bytes(), 0644))
+	return snapshotPath
+}
+
+func TestRestoreDockerImportsVolumes(t *testing.T) {
+	// Store what is piped into each volume. $5 is the "<volume>:/data" argument of docker run.
+	imported := t.TempDir()
+	t.Setenv("IMPORTED", imported)
+	fakeDocker(t, `case "$1" in
+inspect) exit 1 ;;
+run) cat >"$IMPORTED/${5%%:*}" ;;
+esac
+`)
+
+	// The metadata has no vCluster version, so the restore stops before creating the cluster.
+	globalFlags := &flags.GlobalFlags{Config: filepath.Join(t.TempDir(), "config.json")}
+	err := RestoreDocker(t.Context(), globalFlags, writeTestSnapshot(t, "etc", "var"), "", nil, t.TempDir(), log.Discard)
+	assert.ErrorContains(t, err, "snapshot does not contain a vCluster version")
+
+	for _, volume := range []string{"etc", "var"} {
+		content, err := os.ReadFile(filepath.Join(imported, getControlPlaneVolumeName("test", volume)))
+		assert.NilError(t, err)
+		assert.Equal(t, volume, string(content))
+	}
+	config, err := os.ReadFile(filepath.Join(filepath.Dir(globalFlags.Config), "docker", "vclusters", "test", "vcluster.yaml"))
+	assert.NilError(t, err)
+	assert.Equal(t, "test: true", string(config))
+}
+
+func TestRestoreDockerRejectsMissingVolumes(t *testing.T) {
+	// No control plane container exists yet, and volume imports succeed.
+	dockerCalls := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("DOCKER_CALLS", dockerCalls)
+	fakeDocker(t, `echo "$*" >>"$DOCKER_CALLS"
+case "$1" in
+inspect) exit 1 ;;
+run) cat >/dev/null ;;
+esac
+`)
+
+	snapshotPath := writeTestSnapshot(t, "etc")
 
 	globalFlags := &flags.GlobalFlags{Config: filepath.Join(t.TempDir(), "config.json")}
-	err = RestoreDocker(t.Context(), globalFlags, snapshotPath, "", nil, t.TempDir(), log.Discard)
+	err := RestoreDocker(t.Context(), globalFlags, snapshotPath, "", nil, t.TempDir(), log.Discard)
 	assert.ErrorContains(t, err, "snapshot is incomplete, missing volumes: cp.var")
+
+	calls, err := os.ReadFile(dockerCalls)
+	assert.NilError(t, err)
+	for call := range strings.Lines(string(calls)) {
+		assert.Assert(t, !strings.HasPrefix(call, "volume ") && !strings.HasPrefix(call, "run "),
+			"no volume should be created or imported, got: docker %s", call)
+	}
+	_, err = os.Stat(filepath.Join(filepath.Dir(globalFlags.Config), "docker", "vclusters", "test"))
+	assert.Assert(t, os.IsNotExist(err), "no config directory should be created")
+}
+
+func TestSnapshotDockerDestination(t *testing.T) {
+	const earlier = "earlier snapshot"
+
+	tests := []struct {
+		name string
+		// setup prepares the directory and returns the snapshot path passed to the command.
+		setup func(t *testing.T, dir string) string
+		// expectedFile is the regular file that should hold the new snapshot.
+		expectedFile string
+		expectedMode os.FileMode
+		expectedLink string
+		expectedErr  string
+	}{
+		{
+			name: "keeps restricted permissions",
+			setup: func(t *testing.T, dir string) string {
+				path := filepath.Join(dir, "snapshot.tar.gz")
+				assert.NilError(t, os.WriteFile(path, []byte(earlier), 0600))
+				return path
+			},
+			expectedFile: "snapshot.tar.gz",
+			expectedMode: 0600,
+		},
+		{
+			name: "keeps permissions wider than the umask and ignores those of a stale partial file",
+			setup: func(t *testing.T, dir string) string {
+				path := filepath.Join(dir, "snapshot.tar.gz")
+				assert.NilError(t, os.WriteFile(path, []byte(earlier), 0600))
+				assert.NilError(t, os.Chmod(path, 0666))
+				assert.NilError(t, os.WriteFile(path+".partial", []byte("stale"), 0600))
+				return path
+			},
+			expectedFile: "snapshot.tar.gz",
+			expectedMode: 0666,
+		},
+		{
+			name: "writes through a symlink",
+			setup: func(t *testing.T, dir string) string {
+				assert.NilError(t, os.Mkdir(filepath.Join(dir, "backups"), 0755))
+				assert.NilError(t, os.WriteFile(filepath.Join(dir, "backups", "real.tar.gz"), []byte(earlier), 0600))
+				link := filepath.Join(dir, "latest.tar.gz")
+				assert.NilError(t, os.Symlink(filepath.Join("backups", "real.tar.gz"), link))
+				return link
+			},
+			expectedFile: filepath.Join("backups", "real.tar.gz"),
+			expectedMode: 0600,
+			expectedLink: "latest.tar.gz",
+		},
+		{
+			name: "creates the missing target of a symlink",
+			setup: func(t *testing.T, dir string) string {
+				assert.NilError(t, os.Mkdir(filepath.Join(dir, "backups"), 0755))
+				link := filepath.Join(dir, "latest.tar.gz")
+				assert.NilError(t, os.Symlink(filepath.Join("backups", "real.tar.gz"), link))
+				return link
+			},
+			expectedFile: filepath.Join("backups", "real.tar.gz"),
+			expectedLink: "latest.tar.gz",
+		},
+		{
+			name: "rejects a symlink loop",
+			setup: func(t *testing.T, dir string) string {
+				link := filepath.Join(dir, "loop.tar.gz")
+				assert.NilError(t, os.Symlink("loop.tar.gz", link))
+				return link
+			},
+			expectedErr: "too many levels of symbolic links",
+		},
+		{
+			name: "rejects a directory",
+			setup: func(_ *testing.T, dir string) string {
+				return dir
+			},
+			expectedErr: "is not a regular file",
+		},
+		{
+			name: "rejects a read-only file",
+			setup: func(t *testing.T, dir string) string {
+				if os.Geteuid() == 0 {
+					t.Skip("root can write to read-only files")
+				}
+				path := filepath.Join(dir, "snapshot.tar.gz")
+				assert.NilError(t, os.WriteFile(path, []byte(earlier), 0400))
+				return path
+			},
+			expectedErr: "permission denied",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// The control plane container exists but is stopped, and volume exports succeed.
+			fakeDocker(t, `case "$1" in
+inspect) echo false ;;
+run) echo data ;;
+esac
+`)
+
+			dir := t.TempDir()
+			snapshotPath := tt.setup(t, dir)
+
+			globalFlags := &flags.GlobalFlags{Config: filepath.Join(t.TempDir(), "config.json")}
+			err := SnapshotDocker(t.Context(), globalFlags, &snapshotapi.Options{SnapshotTempDir: t.TempDir()}, "test", snapshotPath, log.Discard)
+			if tt.expectedErr != "" {
+				assert.ErrorContains(t, err, tt.expectedErr)
+				return
+			}
+			assert.NilError(t, err)
+
+			file := filepath.Join(dir, tt.expectedFile)
+			info, err := os.Lstat(file)
+			assert.NilError(t, err)
+			assert.Assert(t, info.Mode().IsRegular())
+			if tt.expectedMode != 0 {
+				assert.Equal(t, tt.expectedMode, info.Mode().Perm())
+			}
+
+			content, err := os.ReadFile(file)
+			assert.NilError(t, err)
+			assert.Assert(t, bytes.HasPrefix(content, []byte{0x1f, 0x8b}), "the file should hold the new gzip archive")
+
+			if tt.expectedLink != "" {
+				info, err := os.Lstat(filepath.Join(dir, tt.expectedLink))
+				assert.NilError(t, err)
+				assert.Assert(t, info.Mode()&os.ModeSymlink != 0, "the symlink should be left in place")
+			}
+
+			_, err = os.Stat(file + ".partial")
+			assert.Assert(t, os.IsNotExist(err), "the partial archive should be gone")
+		})
+	}
 }
