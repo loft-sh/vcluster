@@ -600,20 +600,14 @@ func getVCluster(ctx context.Context, object client.Object, context, release str
 	case *appsv1.StatefulSet:
 		for _, container := range vclusterObject.Spec.Template.Spec.Containers {
 			if container.Name == "syncer" {
-				tag := strings.Split(container.Image, ":")
-				if len(tag) == 2 {
-					version = tag[1]
-				}
+				version = imageTag(container.Image)
 				break
 			}
 		}
 	case *appsv1.Deployment:
 		for _, container := range vclusterObject.Spec.Template.Spec.Containers {
 			if container.Name == "syncer" {
-				tag := strings.Split(container.Image, ":")
-				if len(tag) == 2 {
-					version = tag[1]
-				}
+				version = imageTag(container.Image)
 				break
 			}
 		}
@@ -631,6 +625,14 @@ func getVCluster(ctx context.Context, object client.Object, context, release str
 		ClientFactory: kubeClientConfig,
 		Pods:          pods,
 	}, nil
+}
+
+// imageTag returns the tag of an image reference, or "" if it has none. A
+// registry port and a digest contain ":" too.
+func imageTag(image string) string {
+	image, _, _ = strings.Cut(image, "@")
+	_, tag, _ := strings.Cut(image[strings.LastIndex(image, "/")+1:], ":")
+	return tag
 }
 
 func getPods(ctx context.Context, client kube.Interface, kubeClientConfig clientcmd.ClientConfig, namespace, podSelector string) (*corev1.PodList, error) {
